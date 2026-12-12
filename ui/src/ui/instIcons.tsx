@@ -59,11 +59,20 @@ const RULES: [RegExp, string][] = [
   [/\bbus\b|send|grup|odsłuch|reverb|delay|pog[łl]os/i, 'bus'],
 ];
 
+/** Names already guessed: the rules are pure, and the same few names are read on every edit (each pattern, lane and channel). */
+const guessed = new Map<string, string | null>();
+const GUESSED_MAX = 1024;
+
 /** Icon id guessed from a name, or null. */
 export function guessIcon(name: string | null | undefined): string | null {
   if (!name) return null;
-  for (const [re, id] of RULES) if (re.test(name)) return id;
-  return null;
+  const hit = guessed.get(name);
+  if (hit !== undefined) return hit;
+  let id: string | null = null;
+  for (const [re, r] of RULES) if (re.test(name)) { id = r; break; }
+  if (guessed.size >= GUESSED_MAX) guessed.clear();
+  guessed.set(name, id);
+  return id;
 }
 
 /** A track's icon: the picked one, else a guess from its name. */
@@ -118,8 +127,12 @@ export function patternIcon(p: { name: string; notes: readonly { ch: number }[] 
   const ch0 = p.notes[0]?.ch;
   if (ch0 !== undefined && p.notes.every(x => x.ch === ch0)) { const c = chans.get(ch0); if (c) return channelIcon(c, src); }
   const g = guessIcon(p.name); if (g) return g;
+  // Notes per channel first, then one icon per channel: a long pattern has thousands of notes on a few channels.
+  // Channels keep the order of their first note, so icons keep theirs too and ties go the same way.
+  const perCh = new Map<number, number>();
+  for (const x of p.notes) perCh.set(x.ch, (perCh.get(x.ch) ?? 0) + 1);
   const n = new Map<string, number>();
-  for (const x of p.notes) { const c = chans.get(x.ch); if (c) { const id = channelIcon(c, src); n.set(id, (n.get(id) ?? 0) + 1); } }
+  for (const [ch, k] of perCh) { const c = chans.get(ch); if (c) { const id = channelIcon(c, src); n.set(id, (n.get(id) ?? 0) + k); } }
   return mostUsed(n);
 }
 

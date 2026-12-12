@@ -51,6 +51,27 @@ describe('split-by-channel patterns', () => {
     expect(patternIcon({ name: 'Beat', notes: [{ ch: 2 }, { ch: 3 }, { ch: 3 }] }, chans)).toBe('drums');
     expect(patternIcon({ name: 'Pattern 2', notes: [{ ch: 2 }, { ch: 3 }, { ch: 3 }] }, chans)).toBe('synth');
   });
+  it('counting per channel gives what counting per note gave, ties included', () => {
+    // two channels with the same icon, interleaved: their counts add up under one icon
+    const many = new Map([...chans, [4, { name: 'Snare', kind: 'sample' as const }], [5, { name: 'Lead', kind: 'synth' as const }]]);
+    const perNote = (notes: { ch: number }[]) => {
+      const n = new Map<string, number>();
+      for (const x of notes) { const c = many.get(x.ch); if (c) { const id = channelIcon(c); n.set(id, (n.get(id) ?? 0) + 1); } }
+      let best: string | null = null, bn = 0; for (const [id, k] of n) if (k > bn) { best = id; bn = k; }
+      return best;
+    };
+    const cases: { ch: number }[][] = [
+      [{ ch: 3 }, { ch: 1 }, { ch: 5 }, { ch: 4 }],             // tie: synth came first
+      [{ ch: 1 }, { ch: 3 }, { ch: 5 }, { ch: 4 }],             // tie: drums came first
+      [{ ch: 3 }, { ch: 1 }, { ch: 4 }, { ch: 1 }, { ch: 5 }],  // drums 3, synth 2
+      [{ ch: 9 }, { ch: 2 }, { ch: 9 }, { ch: 3 }],             // an unknown channel is skipped
+      [{ ch: 9 }, { ch: 8 }],
+    ];
+    for (const notes of cases) expect(patternIcon({ name: 'Pattern 1', notes }, many)).toBe(perNote(notes));
+  });
+  it('a guessed name is remembered without changing the answer', () => {
+    for (let i = 0; i < 3; i++) { expect(guessIcon('808 Kick')).toBe('drums'); expect(guessIcon('Track 7')).toBeNull(); }
+  });
   it('lanes without an icon of their own show their clips\' icon', () => {
     const p = {
       tracks: [{ name: 'Drums' }, { name: 'Track 2' }, { name: 'Track 3', icon: 'fx' }, { name: 'Track 4' }, { name: 'Track 5' }],
