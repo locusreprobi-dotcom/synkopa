@@ -72,6 +72,13 @@ describe('split-by-channel patterns', () => {
   it('a guessed name is remembered without changing the answer', () => {
     for (let i = 0; i < 3; i++) { expect(guessIcon('808 Kick')).toBe('drums'); expect(guessIcon('Track 7')).toBeNull(); }
   });
+  it('the remembered names stay bounded and right past the bound', () => {
+    expect(guessIcon('Lead 1')).toBe('synth');
+    for (let i = 0; i < 3000; i++) guessIcon(`Track ${i}`); // more names than are kept: the memory starts over
+    expect(guessIcon('Lead 1')).toBe('synth');
+    expect(guessIcon('Track 2999')).toBeNull();
+    expect(guessIcon('Kick 2999')).toBe('drums');
+  });
   it('lanes without an icon of their own show their clips\' icon', () => {
     const p = {
       tracks: [{ name: 'Drums' }, { name: 'Track 2' }, { name: 'Track 3', icon: 'fx' }, { name: 'Track 4' }, { name: 'Track 5' }],
