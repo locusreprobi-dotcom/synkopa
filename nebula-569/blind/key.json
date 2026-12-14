@@ -1,0 +1,122 @@
+[
+  {
+    "A": "01-A.wav",
+    "X": "01-X.wav",
+    "Y": "01-Y.wav",
+    "anchor": "hybrid/Breath Sub",
+    "near": "hybrid/Felt Sub",
+    "nearIs": "X",
+    "other": "synth/Ladder Bass",
+    "role": "bass"
+  },
+  {
+    "A": "02-A.wav",
+    "X": "02-X.wav",
+    "Y": "02-Y.wav",
+    "anchor": "synth/Espresso Cloud",
+    "near": "synth/Glass Flute",
+    "nearIs": "X",
+    "other": "keys/cp80",
+    "role": "keys"
+  },
+  {
+    "A": "03-A.wav",
+    "X": "03-X.wav",
+    "Y": "03-Y.wav",
+    "anchor": "synth/Analog Pad",
+    "near": "hybrid/Tape Strings",
+    "nearIs": "Y",
+    "other": "synth/Flume Shimmer",
+    "role": "pad"
+  },
+  {
+    "A": "04-A.wav",
+    "X": "04-X.wav",
+    "Y": "04-Y.wav",
+    "anchor": "keys/hollow-body-guitar",
+    "near": "keys/jazz-guitar",
+    "nearIs": "Y",
+    "other": "synth/Pizzicato Felt",
+    "role": "pluck"
+  },
+  {
+    "A": "05-A.wav",
+    "X": "05-X.wav",
+    "Y": "05-Y.wav",
+    "anchor": "synth/Singing Lead",
+    "near": "synth/Ladder Lead",
+    "nearIs": "X",
+    "other": "synth/Bowed Solo",
+    "role": "lead"
+  },
+  {
+    "A": "06-A.wav",
+    "X": "06-X.wav",
+    "Y": "06-Y.wav",
+    "anchor": "keys/marimba",
+    "near": "keys/harp",
+    "nearIs": "Y",
+    "other": "resonator/Candy Chime",
+    "role": "bell"
+  },
+  {
+    "A": "07-A.wav",
+    "X": "07-X.wav",
+    "Y": "07-Y.wav",
+    "anchor": "keys/flute",
+    "near": "hybrid/Lo-Fi Flute",
+    "nearIs": "Y",
+    "other": "synth/Analog Brass",
+    "role": "orchestral"
+  },
+  {
+    "A": "08-A.wav",
+    "X": "08-X.wav",
+    "Y": "08-Y.wav",
+    "anchor": "synth/Crystal Cascade",
+    "near": "synth/Fanfare Brass",
+    "nearIs": "Y",
+    "other": "hybrid/Air Field",
+    "role": "texture"
+  },
+  {
+    "A": "09-A.wav",
+    "X": "09-X.wav",
+    "Y": "09-Y.wav",
+    "anchor": "synth/Uplifter",
+    "near": "synth/Razor Brass",
+    "nearIs": "Y",
+    "other": "synth/Impact",
+    "role": "fx"
+  },
+  {
+    "A": "10-A.wav",
+    "X": "10-X.wav",
+    "Y": "10-Y.wav",
+    "anchor": "synth/Jack Bass",
+    "near": "synth/Ladder Bass",
+    "nearIs": "Y",
+    "other": "synth/Snarl Bass",
+    "role": "bass"
+  },
+  {
+    "A": "11-A.wav",
+    "X": "11-X.wav",
+    "Y": "11-Y.wav",
+    "anchor": "synth/Velvet Rhodes",
+    "near": "synth/Cassette Felt",
+    "nearIs": "Y",
+    "other": "synth/Glass Keys",
+    "role": "keys"
+  },
+  {
+    "A": "12-A.wav",
+    "X": "12-X.wav",
+    "Y": "12-Y.wav",
+    "anchor": "hybrid/Worn Tape",
+    "near": "synth/Flute",
+    "nearIs": "Y",
+    "other": "synth/Pad Warm",
+    "role": "pad"
+  }
+]
