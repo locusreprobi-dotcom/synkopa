@@ -2,20 +2,21 @@
 // offline through the engine, measured, ranked against the others and placed on a seeded map.
 // Run it after a factory preset, a Synkopa Instruments instrument or a Resonator preset changes
 // (a test fails until you do):
-//   node scripts/nebula-data.mjs [--kits target/keys-kits] [--clips DIR]
+//   node scripts/nebula-data.mjs [--kits target/keys-kits] [--clips DIR] [--partial]
 // --kits: the instrument recordings, as `node scripts/keys-kits.mjs` downloads them.
 // --clips: also write level-matched blind-listening clips (see the generator).
+// --partial: map what loads even when some recordings are missing (otherwise nothing is written).
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
 const opt = name => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : undefined; };
 
 // the Resonator presets are defined in the UI: load them the way the app does
-const { createServer } = await import(resolve(root, 'ui/node_modules/vite/dist/node/index.js'));
+const { createServer } = await import(pathToFileURL(resolve(root, 'ui/node_modules/vite/dist/node/index.js')).href);
 const vite = await createServer({ root: join(root, 'ui'), configFile: false, logLevel: 'error', server: { middlewareMode: true, hmr: false }, appType: 'custom', optimizeDeps: { noDiscovery: true, include: [] } });
 let presets;
 try {
@@ -32,6 +33,7 @@ const run = ['run', '--release', '-p', 'wave-engine', '--example', 'nebula_gen',
   '--resonator', join(tmp, 'resonator.json'),
   '--out', join(root, 'ui', 'src', 'data', 'nebula.json'),
   ...(opt('--clips') ? ['--clips', opt('--clips')] : []),
-  ...(opt('--seed') ? ['--seed', opt('--seed')] : [])];
+  ...(opt('--seed') ? ['--seed', opt('--seed')] : []),
+  ...(args.includes('--partial') ? ['--partial'] : [])];
 const r = spawnSync('cargo', run, { cwd: root, stdio: 'inherit' });
 process.exit(r.status ?? 1);

@@ -524,6 +524,9 @@ mod tests {
         let stopped = e.begin_chord_audition(None, false).unwrap();
         e.preview_stop();
         assert!(matches!(e.audition_sound(stopped, pattern(ch, pat, synth(&first_preset())), no_bank), Err(EngineError::Cancelled)));
+        // Stop with the audition's token before its worker reserved a request: it never starts
+        e.stop_chord_audition(77);
+        assert!(matches!(e.begin_chord_audition(Some(77), false), Err(EngineError::Cancelled)));
         e.core.lock().transport.playing = true;
         let err = play(&e, pattern(ch, pat, synth(&first_preset()))).unwrap_err();
         assert!(err.to_string().contains("stop playback"), "{err}");
@@ -550,6 +553,26 @@ mod tests {
             assert!((l[i] - audio.sample(at + i as f64).0).abs() < 1e-5, "sample {i}: {} vs {}", l[i], audio.sample(at + i as f64).0);
         }
         assert!(l.iter().any(|x| x.abs() > 1e-4));
+    }
+
+    #[test]
+    fn a_note_audition_keeps_its_release_and_a_loop_folds_its_tail() {
+        let (e, ch, pat) = fixture();
+        let pad = crate::poly::presets::all().iter().find(|p| p.category == "Pad").expect("a pad").name;
+        let one = play(&e, SoundAudition { mode: SoundMode::Note, ..pattern(ch, pat, synth(pad)) }).unwrap();
+        let held = NOTE_HOLD_BEATS * 60.0 / 120.0;
+        assert!((one.secs - (held + NOTE_TAIL)).abs() < 1e-2, "the release is rendered: {} s", one.secs);
+        let audio = e.sound_auditions.lock().entries[0].1.audio.clone();
+        let after = (held * f64::from(RATE)) as usize + 2400;
+        assert!((after..after + 2400).any(|i| audio.sample(i as f64).0.abs() > 1e-4), "the pad still sounds after the key is let go");
+
+        // a note held across the loop end: its tail is folded onto the loop start
+        let mut p = e.project().patterns.into_iter().find(|p| p.id == pat).unwrap();
+        p.notes = vec![note(ch, 15.0, 60)];
+        e.apply(&[Op::PutPattern { pattern: p }], false, None).unwrap();
+        play(&e, pattern(ch, pat, synth(pad))).unwrap();
+        let audio = e.sound_auditions.lock().entries[0].1.audio.clone();
+        assert!((0..2400).any(|i| audio.sample(i as f64).0.abs() > 1e-4), "the loop start hears the note that crossed the end");
     }
 
     #[test]

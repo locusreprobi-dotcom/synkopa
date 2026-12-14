@@ -506,8 +506,9 @@ impl Engine {
         let duration = tempo.seconds_between(from, to);
         let play_frames = (duration * f64::from(sample_rate)) as usize;
         let (frames, warmup) = match tail {
-            // Same nearest-sample period as a wrapped bounce, with no warmup or tail.
-            RenderTail::Seconds(_) if audition => ((duration * f64::from(sample_rate)).round() as usize, 0),
+            // Same nearest-sample period as a wrapped bounce, no warmup, plus the tail asked for
+            // (a chord audition asks for none; a sound audition keeps its release).
+            RenderTail::Seconds(tail) if audition => (((duration + tail.max(0.0)) * f64::from(sample_rate)).round() as usize, 0),
             RenderTail::Seconds(tail) | RenderTail::Decay { max: tail } => {
                 (((duration + tail.max(0.0)) * f64::from(sample_rate)) as usize, 0)
             }

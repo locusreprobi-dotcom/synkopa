@@ -165,8 +165,8 @@ export function rank(sounds: readonly NebSound[], p: Parsed, label: (s: NebSound
     }
     if (s.roles?.some(r => avoidRoles.includes(r))) sc -= 1;
     if (wantSrc.length) {
-      if (wantSrc.includes(s.src)) { sc += 1; matched.push(`source:${s.src}`); }
-      else sc -= 0.5;
+      if (!wantSrc.includes(s.src)) continue;
+      sc += 1; matched.push(`source:${s.src}`);
     }
     let out = false;
     for (const t of wantT) {
@@ -212,6 +212,34 @@ export function liveSoundsOf(synth: readonly string[], hybrid: readonly string[]
   for (const p of RES_PRESETS) m.set(`resonator/${p.name}`, fnv(JSON.stringify(p.state)));
   m.set('musicbox', null);
   return m;
+}
+
+/** What the live catalog says about a sound the map does not describe (new, or changed since). */
+export interface LiveMeta { name: string; cat: string; role: Role }
+
+/** A factory category's role, as the generator files it (`crates/engine/src/nebula.rs`). */
+export function roleOfCategory(cat: string): Role | null {
+  const m: Record<string, Role> = {
+    '808': 'bass', Bas: 'bass', Bass: 'bass', Pluck: 'pluck', Arp: 'pluck', 'Plucks & Bells': 'pluck', Lead: 'lead', 'Leads & Winds': 'lead',
+    Pad: 'pad', Pads: 'pad', Klawisze: 'keys', 'Lo-fi': 'keys', Keys: 'keys', Dzwonki: 'bell', 'Dęte/Smyczki': 'orchestral', Textures: 'texture', FX: 'fx',
+  };
+  return m[cat] ?? null;
+}
+
+/**
+ * The list a stale map still offers: exactly the sounds this build can make. A sound whose
+ * definition still matches keeps what was measured; a new or changed one is listed by its live
+ * name and category, unmeasured (no position, traits or neighbours); a removed one is gone.
+ */
+export function reconcile(data: NebData, live: Map<string, string | null>, meta: (id: string) => LiveMeta): NebSound[] {
+  const have = new Map(data.sounds.map(s => [s.id, s]));
+  return [...live].map(([id, def]) => {
+    const s = have.get(id);
+    if (s && (def == null || s.def === def)) return s;
+    const m = meta(id);
+    const src = (id === 'musicbox' ? 'musicbox' : id.slice(0, id.indexOf('/'))) as Source;
+    return { id, src, name: m.name, cat: m.cat, def: def ?? '', lufs: 0, role: m.role, flag: 'unmeasured' };
+  });
 }
 
 /** Why `data` does not describe `live` (a preset added, removed or changed since the map was made), or null. */

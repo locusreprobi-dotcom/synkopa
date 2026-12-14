@@ -625,12 +625,18 @@ export function addPicked(pick: InstrumentPick): Id | null {
 const AUTO_FAMILY: Partial<Record<AutoTarget['kind'], Channel['kind'][]>> = {
   synth: ['synth', 'hybrid'], keys: ['keys'], musicBox: ['musicbox'], resonator: ['resonator'], pluginInst: [],
 };
-/** Automation lanes and MIDI-controller links on `c`'s instrument knobs that a channel of kind `to` cannot
- *  follow (another instrument has other knobs): Replace leaves them pointing at nothing. */
-export function automationLostOnReplace(c: Channel, to: Channel['kind']): number {
+/** Automation lanes and MIDI-controller links on `c`'s instrument knobs that `made` (the channel Replace
+ *  would build) cannot follow: another instrument has other knobs, so they would point at nothing. Synth and
+ *  Hybrid share their synth knobs: only a knob the replacement lacks (a Hybrid-only one) is lost. */
+export function automationLostOnReplace(c: Channel, made: Channel): number {
+  const to = made.kind;
+  const params = made.kind === 'synth' ? made.synth.params : made.kind === 'hybrid' ? made.hybrid.params : null;
   const lost = (x: AutoTarget) => {
     const fam = AUTO_FAMILY[x.kind];
-    return !!fam && 'chanId' in x && x.chanId === c.id && (c.kind !== to || x.kind === 'pluginInst' || !fam.includes(to));
+    if (!fam || !('chanId' in x) || x.chanId !== c.id) return false;
+    if (x.kind === 'pluginInst' || !fam.includes(to)) return true;
+    if (x.kind === 'synth') return !params || !(x.param in params);
+    return c.kind !== to;
   };
   return (S.project.automations ?? []).filter(a => lost(a.target)).length + (S.project.ccMaps ?? []).filter(m => lost(m.target)).length;
 }

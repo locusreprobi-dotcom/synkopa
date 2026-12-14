@@ -33,11 +33,13 @@ const HOP: usize = 512;
 const FLOOR_DB: f32 = -90.0;
 
 /// The keys a sound is probed at: a low, a middle and a high note of its role, kept in `range`.
+/// When the preferred keys collapse onto one (a narrow instrument such as the Glockenspiel), the
+/// range's low end, middle and high end are probed instead.
 pub fn probe_keys(bass: bool, range: (u8, u8)) -> [u8; 3] {
     let want = if bass { [31, 38, 45] } else { [48, 60, 72] };
     let (lo, hi) = (range.0.min(range.1), range.0.max(range.1));
     let span = hi - lo;
-    want.map(|k| {
+    let keys = want.map(|k| {
         if k < lo {
             // an instrument above the probe keys plays its own octaves of them
             lo + (k + 12 * ((lo - k) / 12 + 1) - lo).min(span)
@@ -46,7 +48,13 @@ pub fn probe_keys(bass: bool, range: (u8, u8)) -> [u8; 3] {
         } else {
             k
         }
-    })
+    });
+    if keys[0] < keys[1] && keys[1] < keys[2] || span < 2 {
+        return keys;
+    }
+    // a fifth inside each end, so the extremes of a sampled range are not what is measured
+    let inset = (span / 4).min(7);
+    [lo + inset, lo + span / 2, hi - inset]
 }
 
 /// What one probe note sounds like.
@@ -376,15 +384,28 @@ pub fn definition(src: &ChannelSrc) -> String {
     match src {
         // the instrument's mapping (its SFZ) and the knobs a new channel starts with
         ChannelSrc::Keys { keys } => {
-            let sfz = crate::keys::instrument(&keys.instrument).map_or("", |i| i.sfz);
-            format!("keys:{}:{:08x}", keys.instrument, fnv(sfz))
+            format!("keys:{}:{:08x}:{}", keys.instrument, sfz_hash(&keys.instrument), serde_json::to_string(keys).unwrap_or_default())
         }
         ChannelSrc::Hybrid { hybrid } => {
-            let sfz = crate::keys::instrument(&hybrid.instrument).map_or("", |i| i.sfz);
-            format!("hybrid:{}:{:08x}:{}", hybrid.instrument, fnv(sfz), serde_json::to_string(&hybrid.synth.params).unwrap_or_default())
+            format!(
+                "hybrid:{}:{:08x}:{}",
+                hybrid.instrument,
+                sfz_hash(&hybrid.instrument),
+                serde_json::to_string(&hybrid.synth.params).unwrap_or_default()
+            )
         }
         _ => serde_json::to_string(src).unwrap_or_default(),
     }
+}
+
+/// Hash of an instrument's SFZ mapping, line endings normalized: a Windows checkout converts the
+/// embedded file to CRLF, and the same mapping must hash the same on every platform.
+fn sfz_hash(instrument: &str) -> u32 {
+    text_hash(crate::keys::instrument(instrument).map_or("", |i| i.sfz))
+}
+
+fn text_hash(text: &str) -> u32 {
+    fnv(&text.replace("\r\n", "\n"))
 }
 
 /// The catalog's fingerprint: every sound's id and definition hash, in id order.
@@ -549,6 +570,8 @@ pub fn resonator_sound(name: &str, genre: &str, state: &str) -> Result<Sound, St
     let resonator: crate::model::ResonatorState = serde_json::from_value(v).map_err(|e| format!("{name}: {e}"))?;
     let role = resonator_role(&resonator);
     Ok(Sound {
+        // a bass patch is probed (and heard) in the bass register
+        bass: role == "bass",
         id: format!("resonator/{name}"),
         source: "resonator",
         name: name.into(),
@@ -556,7 +579,6 @@ pub fn resonator_sound(name: &str, genre: &str, state: &str) -> Result<Sound, St
         role: Some(role),
         src: ChannelSrc::Resonator { resonator },
         range: (24, 108),
-        bass: false,
         def: fnv(state),
         instrument: None,
     })
@@ -990,6 +1012,31 @@ mod tests {
         for k in probe_keys(false, (36, 64)) {
             assert!((36..=64).contains(&k), "{k}");
         }
+        // the Glockenspiel's range folds C3, C4 and C5 onto one key: three distinct keys instead
+        let g = probe_keys(false, (77, 108));
+        assert!(g[0] < g[1] && g[1] < g[2] && g[0] >= 77 && g[2] <= 108, "{g:?}");
+    }
+
+    #[test]
+    fn a_keys_definition_follows_its_patch_and_ignores_line_endings() {
+        let piano = |attack| {
+            let mut keys = crate::model::KeysState { instrument: crate::keys::CATALOG[0].id.into(), ..Default::default() };
+            keys.attack = attack;
+            definition(&ChannelSrc::Keys { keys })
+        };
+        let base = crate::model::KeysState::default().attack;
+        assert_ne!(piano(base), piano(base + 0.1), "the same instrument and SFZ with another attack is another sound");
+        let lf = crate::keys::CATALOG[0].sfz.replace("\r\n", "\n");
+        assert_eq!(text_hash(&lf), text_hash(&lf.replace('\n', "\r\n")), "a CRLF checkout hashes like an LF one");
+        assert_eq!(sfz_hash(crate::keys::CATALOG[0].id), text_hash(&lf));
+    }
+
+    #[test]
+    fn a_resonator_bass_is_probed_low() {
+        let bass = resonator_sound("Log", "Afro", r#"{"exciter":0,"material":95}"#).unwrap();
+        assert!(bass.bass && probe_keys(bass.bass, bass.range) == [31, 38, 45]);
+        let bell = resonator_sound("Glass", "Ambient", r#"{"exciter":0,"material":60}"#).unwrap();
+        assert!(!bell.bass);
     }
 
     #[test]

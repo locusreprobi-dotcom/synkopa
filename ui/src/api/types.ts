@@ -709,7 +709,8 @@ export interface ChordAuditionResult { id: number; from: number; to: number; bea
  *  level-matched; switching sounds on a loop keeps its position. A newer audition, `previewStop`, Play or an edit cancels
  *  it; refused while the transport plays. Nothing in the project changes. */
 export type SoundMode = 'pattern' | 'note';
-export interface SoundAuditionArgs { candidate: Channel; channel: Id | null; pattern: Id | null; mode: SoundMode; key?: number }
+/** `token`: `previewStop(token)` cancels this audition even before the engine has started it. */
+export interface SoundAuditionArgs { candidate: Channel; channel: Id | null; pattern: Id | null; mode: SoundMode; key?: number; token?: number }
 /** Why a `pattern` audition played one note instead. */
 export type SoundFallback = 'noChannel' | 'noPattern' | 'noNotes';
 export interface SoundAuditionResult {

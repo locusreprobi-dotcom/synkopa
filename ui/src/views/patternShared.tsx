@@ -131,7 +131,7 @@ export function chanMenu(c: Channel, x: number, y: number, clipboardItems: MenuI
       label: t('b.pe.renameChannel'), act: () => openRename(x, y, c.name, v => setChannel(c, { name: v }, t('b.pe.chName'))),
     } },
     { t: 'item', label: 'Piano roll', kbd: 'F7', act: () => openRoll(c.id) },
-    { t: 'sub', label: t('b.pe.replace'), items: instrumentItems(p => replaceChannel(c, p), () => void openNebula(c.id)) },
+    { t: 'sub', label: t('b.pe.replace'), items: instrumentItems(p => replaceChannel(c, p), findFrom(opener => void openNebula(c.id, opener))) },
     ...clipboardItems,
     { t: 'item', label: t('d.midi.mnImportCh'), title: t('d.midi.mnImportChTip'), act: () => void midiImport({ into: { pattern: pt.id, ch: c.id } }) },
     { t: 'item', label: t('d.xml.mnImportCh', { name: c.name }), title: t('d.xml.mnImportChTip'), act: () => void musicxmlImport({ into: { pattern: pt.id, ch: c.id } }) },
@@ -326,6 +326,13 @@ function pluginItems(pick: (p: InstrumentPick) => void): MenuItem[] {
 
 /** The instruments a channel can play, the same list for "+ Channel" and Replace: Synkopa's own
  *  instruments, the sample browser (drop a sample on a channel to replace it), then the plugins. */
+/** Nebula opened from a menu: the control that had the focus when the menu opened gets it back when
+ *  Nebula closes (the menu item that opened it is gone by then). Call it while building the menu. */
+function findFrom(open: (opener: HTMLElement | null) => void): () => void {
+  const a = document.activeElement as HTMLElement | null;
+  const opener = a && a !== document.body ? a : null;
+  return () => open(opener?.isConnected ? opener : null);
+}
 /** `find`: opens Nebula for this menu (to add a channel, or to replace one). */
 function stockInstrumentItems(pick: (p: InstrumentPick) => void, find?: () => void): MenuItem[] {
   const stock: MenuItem[] = [];
@@ -362,7 +369,7 @@ export function addChannelMenu(x: number, y: number) {
     // Open the instrument immediately so it can be played and edited.
     if (U.selCh != null && U.selCh !== before) toggleChannelWindow(U.selCh);
   };
-  const stock = stockInstrumentItems(add, () => void openNebula());
+  const stock = stockInstrumentItems(add, findFrom(opener => void openNebula(undefined, opener)));
   openMenu(x, y, [...stock, ...pluginItems(add)], 0);
   const menu = U.menu;
   if (!pluginScan()) {

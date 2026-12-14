@@ -1674,8 +1674,10 @@ export class MockBackend implements Backend {
     // the engine's rules: never while the song plays, a newer request wins, the project is untouched
     if (this.tr.playing || this.patPlay) throw new Error('stop playback to audition a sound');
     if (a.candidate.kind === 'plugin' || a.candidate.kind === 'sample') throw new Error('Nebula auditions factory instruments only');
+    if (a.token != null && this.stoppedChordTokens.has(a.token)) throw new Error('cancelled');
     const prev = this.soundAuditionPlaying ? this.preview : null;
     this.interruptChordAudition();
+    this.pendingChordToken = a.token;
     const generation = this.previewGeneration;
     await Promise.resolve();
     if (generation !== this.previewGeneration) throw new Error('cancelled');

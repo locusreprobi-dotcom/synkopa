@@ -47,6 +47,10 @@ describe('Nebula vocabulary', () => {
     const bright = top('bright pluck');
     expect(bright.every(h => h.s.role === 'pluck' || h.s.roles?.includes('pluck'))).toBe(true);
     expect(bright.every(h => h.matched.includes('trait:bright'))).toBe(true);
+    // a source asked for filters like a role: only Resonators, all of them
+    const res = rank(sounds, parseQuery('resonator'), label);
+    expect(res.length).toBe(sounds.filter(s => s.src === 'resonator').length);
+    expect(res.every(h => h.s.src === 'resonator')).toBe(true);
   });
 
   it('finds sounds by name, even when the name word is also a descriptor', () => {
@@ -84,6 +88,9 @@ describe('the shipped map', () => {
       expect(s.nn).toHaveLength(5);
       expect(s.t).toHaveLength(TRAITS.length);
       for (const [id] of s.nn!) expect(sounds.some(o => o.id === id)).toBe(true);
+      const ids = s.nn!.map(([id]) => id);
+      expect(new Set(ids).size, `${s.id}: five different neighbours`).toBe(5);
+      expect(ids, `${s.id} is not its own neighbour`).not.toContain(s.id);
     }
     expect(D.eval.knn5).toBeGreaterThan(D.eval.chance5 * 5);
   });

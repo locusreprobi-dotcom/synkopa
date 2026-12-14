@@ -7,7 +7,7 @@ import { t, tName } from '../lib/i18n';
 import { ROLES, SOURCES, TRAITS, type NebSound, type Role, type Source, type Trait } from '../lib/nebulaSearch';
 import { ROLE_PALETTES } from '../lib/color';
 import {
-  addSelected, cancelReplace, closeNebula, fallbackText, lostAutomation, NEB, replaceSelected, results, selectSound, setNebFavsOnly, setNebMode, setNebQuery,
+  addSelected, cancelReplace, closeNebula, fallbackText, lostAutomation, NEB, nebOpener, replaceSelected, results, selectSound, setNebFavsOnly, setNebMode, setNebQuery,
   setNebRole, setNebSource, setNebView, soundById, soundName, stopAudition, toggleFav,
 } from '../state/nebula';
 import { chanById, curPat } from '../state/pattern';
@@ -57,7 +57,8 @@ function NebMap(props: { matching: Set<string> | null }) {
   const draw = () => {
     const { w, h } = size(); if (!w || !h || !cv) return;
     const dpr = window.devicePixelRatio || 1;
-    if (cv.width !== Math.round(w * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+    // a notice above the map changes only its height: the backing store follows both sides
+    if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
     const g = cv.getContext('2d'); if (!g) return;
     const css = getComputedStyle(wrap);
     const fg = css.getPropertyValue('--fg-hi').trim() || '#fff', fg5 = css.getPropertyValue('--fg5').trim() || '#888', bg = css.getPropertyValue('--bg1').trim() || '#000';
@@ -187,7 +188,7 @@ function Detail(props: { s: NebSound; matched: string[] }) {
         <For each={chips()}>{c => <span class={['neb-chip', { hit: c.hit }]} data-neb-trait={c.x}>{traitLabel(c.x)}</span>}</For>
         <For each={props.matched.filter(x => x.startsWith('role:'))}>{r => <span class="neb-chip hit" data-neb-role-hit={r.slice(5)}>{roleLabel(r.slice(5) as Role)}</span>}</For>
       </div>
-      <Show when={s().f} fallback={<p class="neb-flag">{t('d.neb.flagged', { why: s().flag ?? '?' })}</p>}>
+      <Show when={s().f} fallback={<p class="neb-flag">{s().flag === 'unmeasured' ? t('d.neb.unmeasured') : t('d.neb.flagged', { why: s().flag ?? '?' })}</p>}>
         {f => <p class="neb-measured mono">{t('d.neb.measured', { a: Math.max(1, Math.round(f().attack * 1000)), r: f().ring.toFixed(1), c: Math.round(f().centroid) })}</p>}
       </Show>
       <Show when={s().nn?.length}>
@@ -249,7 +250,7 @@ export function Nebula() {
     <Show when={NEB.open}>
       <DialogBoundary name={t('d.neb.title')} close={closeNebula}>
         <div class="overlay" onPointerDown={closeNebula}>
-          <div class="dialog neb" aria-labelledby="neb-title" ref={el => modal(el, { close: esc })} onPointerDown={e => e.stopPropagation()} data-nebula>
+          <div class="dialog neb" aria-labelledby="neb-title" ref={el => modal(el, { close: esc }, nebOpener())} onPointerDown={e => e.stopPropagation()} data-nebula>
             <div class="stems-hd">
               <div class="stems-hd-txt">
                 <span id="neb-title" class="stems-title">{t('d.neb.title')}</span>
@@ -275,7 +276,7 @@ export function Nebula() {
                   </button>
                 )}
               </For>
-              <span class="neb-count mono" data-neb-count>{t('d.neb.count', { n: res().hits.length, total: NEB.data?.sounds.length ?? 0 })}</span>
+              <span class="neb-count mono" data-neb-count>{t('d.neb.count', { n: res().hits.length, total: NEB.sounds.length })}</span>
             </div>
             <Show when={res().unknown.length}><div class="neb-unknown" role="status" data-neb-unknown>{t('d.neb.unknown', { words: res().unknown.join(', ') })}</div></Show>
             <Show when={NEB.stale}><div class="pstore-offline" role="status" data-neb-stale title={NEB.stale!}>{t('d.neb.stale')}</div></Show>

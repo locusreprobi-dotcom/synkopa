@@ -2,11 +2,13 @@
 //! measured, the nearest sounds and the 2D positions to `ui/src/data/nebula.json`.
 //!   node scripts/nebula-data.mjs [--kits DIR]      (runs this with the UI's Resonator presets)
 //!   cargo run --release -p wave-engine --example nebula_gen -- --kits DIR --resonator FILE --out FILE
-//!       [--clips DIR] [--seed N]
+//!       [--clips DIR] [--seed N] [--partial]
 //! `--kits`: the Synkopa Instruments recordings, one folder per kit (as `scripts/keys-kits.mjs`
 //! caches them). `--resonator`: `[{name, genre, state}]` with `state` the preset's JSON text.
 //! `--clips`: also write level-matched WAV clips of one phrase on twelve anchors, their nearest
 //! sound and a sound of the same role at median distance, for blind listening.
+//! A sound whose recordings do not load stops the run before anything is written, so a missing
+//! kit never replaces the shipping map; `--partial` maps the rest and lists those as omitted.
 //! Offline only: the app never builds the map, it reads the file.
 
 use std::collections::HashMap;
@@ -122,6 +124,7 @@ fn main() -> Result<(), String> {
     let kits = PathBuf::from(arg(&a, "--kits").unwrap_or("target/keys-kits".into()));
     let out = PathBuf::from(arg(&a, "--out").unwrap_or("ui/src/data/nebula.json".into()));
     let seed: u64 = arg(&a, "--seed").and_then(|s| s.parse().ok()).unwrap_or(569);
+    let partial = a.iter().any(|x| x == "--partial");
     let mut sounds = nebula::factory_sounds();
     if let Some(f) = arg(&a, "--resonator") {
         let list: Vec<Value> =
@@ -142,7 +145,14 @@ fn main() -> Result<(), String> {
     let started = std::time::Instant::now();
     let mut rows: Vec<(Sound, Option<Features>, f64, Option<String>)> = vec![];
     for (i, s) in sounds.into_iter().enumerate() {
-        let got = banks.get(s.instrument).and_then(|b| probe(&engine, &s, b));
+        let bank = match banks.get(s.instrument) {
+            Ok(b) => Ok(b),
+            Err(e) if !partial => {
+                return Err(format!("{}: the recordings did not load ({e}); nothing was written (--partial maps the rest)", s.id))
+            }
+            Err(e) => Err(e),
+        };
+        let got = bank.and_then(|b| probe(&engine, &s, b));
         let (f, lufs, flag) = match got {
             Ok((notes, lufs)) => {
                 let f = Features::of(&notes);
@@ -252,7 +262,7 @@ fn main() -> Result<(), String> {
             "keys": "C3, C4, C5 (basses G1, D2, A2), moved into each instrument's range",
         },
         "features": "24 log-mel bands (held part), spectral centroid, flatness, harmonicity, low-end share, attack, sustain, ring, release, motion, stereo width",
-        "eval": { "knn5": r3(knn5), "knn10": r3(knn10), "chance5": r3(5.0 / (mapped.len().max(2) - 1) as f32), "crossEngine5": r3(cross), "mapped": mapped.len(), "seconds": started.elapsed().as_secs() },
+        "eval": { "knn5": r3(knn5), "knn10": r3(knn10), "chance5": r3(5.0 / (mapped.len().max(2) - 1) as f32), "crossEngine5": r3(cross), "mapped": mapped.len() },
         "roles": nebula::ROLES,
         "traits": nebula::TRAITS,
         "coverage": coverage,

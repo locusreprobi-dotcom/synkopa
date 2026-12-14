@@ -851,6 +851,8 @@ struct SoundAuditionArgs {
     pattern: Option<u64>,
     mode: wave_engine::SoundMode,
     key: Option<u8>,
+    /// `preview_stop(token)` cancels this audition even before its worker has started.
+    token: Option<u64>,
 }
 
 #[tauri::command]
@@ -859,7 +861,7 @@ async fn sound_audition(app: St<'_>, args: Value) -> R<Value> {
     tauri::async_runtime::spawn_blocking(move || {
         let args: SoundAuditionArgs = serde_json::from_value(args).map_err(es)?;
         let e = &a.engine;
-        let request = e.begin_chord_audition(None, false).map_err(es)?;
+        let request = e.begin_chord_audition(args.token, false).map_err(es)?;
         let played = e
             .audition_sound(
                 request,

@@ -116,9 +116,34 @@ describe('Nebula', () => {
     neb.stopAudition();
     await new Promise(r => setTimeout(r, 200)); settle();
     expect(played()).toBeNull();
+    // a request sent but not yet started by the engine (its worker still queued) never plays after Stop
+    const real = mock.soundAudition.bind(mock);
+    mock.soundAudition = async a => { await new Promise(r => setTimeout(r, 30)); return real(a); };
+    try {
+      void neb.audition(rows()[3]);
+      await nextTask();
+      neb.stopAudition();
+      await new Promise(r => setTimeout(r, 120)); settle();
+      expect(played()).toBeNull();
+      expect(neb.NEB.status.kind).toBe('idle');
+    } finally { mock.soundAudition = real; }
     fireEvent.keyDown(dlg, { key: 'Escape' });
     await breathe();
     expect(neb.NEB.open).toBe(false);
+  });
+
+  it('gives the focus back to the control the menu was opened from', async () => {
+    const plus = document.createElement('button');
+    document.body.append(plus);
+    try {
+      await neb.openNebula(undefined, plus);
+      await until(() => !!neb.NEB.data); await breathe();
+      expect(document.activeElement).not.toBe(plus);
+      fireEvent.keyDown(q('[data-nebula]')!, { key: 'Escape' });
+      await breathe();
+      expect(neb.NEB.open).toBe(false);
+      expect(document.activeElement).toBe(plus);
+    } finally { plus.remove(); }
   });
 
   it('refuses to double the song: opening stops playback', async () => {
@@ -173,6 +198,24 @@ describe('Nebula', () => {
     expect(store.S.project.channels!.find(x => x.id === c.id)).toEqual(before);
   });
 
+  it('Synth and Hybrid share their synth knobs: only a knob the replacement lacks is lost', async () => {
+    const pattern = await import('../state/pattern');
+    const synth = pattern.pickedChannel({ kind: 'synth', preset: store.S.catalog!.synth.presets[0].name }, 99801)!;
+    const hybrid = pattern.pickedChannel({ kind: 'hybrid', preset: store.S.catalog!.hybrid.presets[0].name }, 99802)!;
+    if (synth.kind !== 'synth' || hybrid.kind !== 'hybrid') throw new Error('factory presets');
+    const shared = Object.keys(synth.synth.params).find(k => k in hybrid.hybrid.params)!;
+    const hybridOnly = Object.keys(hybrid.hybrid.params).find(k => !(k in synth.synth.params))!;
+    expect(shared && hybridOnly).toBeTruthy();
+    const lane = (id: number, chanId: number, param: string) => ({ id, target: { kind: 'synth', chanId, param }, points: [] }) as never;
+    store.setS('project', 'automations', [lane(99901, synth.id, shared)]);
+    expect(pattern.automationLostOnReplace(synth, hybrid)).toBe(0);
+    store.setS('project', 'automations', [lane(99902, hybrid.id, hybridOnly)]);
+    expect(pattern.automationLostOnReplace(hybrid, synth)).toBe(1);
+    store.setS('project', 'automations', [lane(99903, hybrid.id, shared)]);
+    expect(pattern.automationLostOnReplace(hybrid, synth)).toBe(0);
+    expect(pattern.automationLostOnReplace(hybrid, pattern.pickedChannel({ kind: 'musicbox' })!)).toBe(1);
+  });
+
   it('asks before Replace orphans automation of the old instrument\'s knobs', async () => {
     const { c, pat } = melodic();
     ui.setU({ selCh: c.id, pat });
@@ -209,5 +252,14 @@ describe('Nebula', () => {
     expect(q('[data-neb-map]')).toBeNull();
     expect(q('[data-neb-stale]')).not.toBeNull();
     expect(rows().length).toBeGreaterThan(0);
+    // the list is this build's catalog: the new preset is there, a removed one is not
+    const removed = store.S.catalog!.synth.presets[0].name;
+    store.setS('catalog', 'synth', 'presets', store.S.catalog!.synth.presets.slice(1));
+    neb.closeNebula(); await open();
+    fireEvent.click(q('[data-neb-role="all"]')!); await breathe();
+    expect(rows()).toContain('synth/Brand New');
+    expect(neb.soundById('synth/Brand New')).toMatchObject({ role: 'pad', cat: 'Pad', flag: 'unmeasured' });
+    expect(rows()).not.toContain(`synth/${removed}`);
+    expect(neb.soundById(`synth/${removed}`)).toBeNull();
   });
 });
