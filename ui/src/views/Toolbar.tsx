@@ -2,6 +2,7 @@ import { PanelIcon, panels } from '../ui/PanelIcon';
 import { DemoMessage } from '../ui/DownloadSynkopa';
 import { isFullscreen, setFullscreen, toggleFullscreen } from '../state/fullscreen';
 import { openPluginStore } from '../state/pluginStore';
+import { openNebula } from '../state/nebula';
 import { curPat, newPattern, openRack, patMode, rackFloating, rollFloating, scrollPattern, toggleRackShown, toggleRollShown } from '../state/pattern';
 import { patternMenu } from './patternShared';
 import { openNewProject } from './NewProjectDialog';
@@ -592,6 +593,7 @@ function MenuBar() {
         { t: 'item', label: t('a.mn.layoutReset'), title: t('a.mn.layoutResetTip'), act: resetLayout },
       ] },
       { t: 'item', label: t(anyTucked() ? 'a.mn.winsShow' : 'a.mn.winsHide'), glyph: panels.windows, kbd: 'F5', disabled: !wins(), act: () => (anyTucked() ? A.showPlugs() : A.playlistFront()) },
+      { t: 'item', label: t('d.neb.menu'), glyph: G.findSound, title: t('d.neb.menuTip'), act: () => void openNebula() },
       { t: 'sep' },
       // the transport toggles the toolbar hides first on a narrow window
       { t: 'item', label: t('a.mn.metro'), kbd: 'Ctrl+M', checked: S.transport.metro, act: () => void A.setTransportFlag('metro', !S.transport.metro) },

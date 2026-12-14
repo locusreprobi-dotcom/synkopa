@@ -108,6 +108,8 @@ export const modalOpen = (): boolean => top() != null;
 
 /** Does an open modal keep this key from the app's own shortcuts? */
 export function modalOwnsKey(e: KeyboardEvent): boolean {
+  // the Esc that closed a dialog was the dialog's: it must not also close the window behind it
+  if (closedBy.has(e)) return true;
   const t = top();
   return !!t && !t.passKeys?.(e);
 }
@@ -137,8 +139,11 @@ function escape(t: Entry, e: KeyboardEvent) {
   }
   if (!t.close) return;
   e.preventDefault();
+  closedBy.add(e);
   t.close();
 }
+/** Keys that closed a dialog: still the dialog's when the app's handler sees them after it is gone. */
+const closedBy = new WeakSet<KeyboardEvent>();
 
 function tab(t: Entry, e: KeyboardEvent) {
   const s = tabStops(t.el), a = document.activeElement as HTMLElement | null;

@@ -704,6 +704,19 @@ export interface ChordAuditionArgs {
 }
 /** The span played (project beats), its length in beats and in seconds as heard. */
 export interface ChordAuditionResult { id: number; from: number; to: number; beats: number; secs: number }
+/** `sound_audition` (Nebula): hear `candidate` (a channel as it would be added) play the selected channel's notes in
+ *  `pattern` (`mode: 'pattern'`, looped at the project tempo) or one held `key` (`'note'`, once). Rendered offline, dry and
+ *  level-matched; switching sounds on a loop keeps its position. A newer audition, `previewStop`, Play or an edit cancels
+ *  it; refused while the transport plays. Nothing in the project changes. */
+export type SoundMode = 'pattern' | 'note';
+export interface SoundAuditionArgs { candidate: Channel; channel: Id | null; pattern: Id | null; mode: SoundMode; key?: number }
+/** Why a `pattern` audition played one note instead. */
+export type SoundFallback = 'noChannel' | 'noPattern' | 'noNotes';
+export interface SoundAuditionResult {
+  id: number; mode: SoundMode; fallback: SoundFallback | null; beats: number; secs: number; notes: number;
+  /** Served from the engine's cache; `renderMs` is 0 then. */
+  cached: boolean; renderMs: number; silent: boolean;
+}
 export interface ChordsToPatternResult {
   patternId: Id; channelId: Id; newChannel: boolean; clipId: Id | null; track: number; start: number; chords: number; revision: number;
 }

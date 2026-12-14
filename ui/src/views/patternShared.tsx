@@ -2,6 +2,7 @@
 // (move, resize and focus live in PanelFrame; here: keys that must not reach the playlist), channel and pattern menus.
 import { createSignal, onCleanup, onMount } from '../lib/reactive';
 import { openPluginStore } from '../state/pluginStore';
+import { openNebula } from '../state/nebula';
 import { t, tName } from '../lib/i18n';
 import type { Channel, LoopMode, Note, Pattern } from '../api/types';
 import { barOf, barsText, burnChannelLoop, channelStepsOf, clearChannel, fillEvery, LANE_RATES, laneRateName, laneRateOf, laneStepsOf, laneUnitOf, loopModeOf, loopStepsOf, notesText, rotate, setChannelLoop } from '../lib/pattern';
@@ -130,7 +131,7 @@ export function chanMenu(c: Channel, x: number, y: number, clipboardItems: MenuI
       label: t('b.pe.renameChannel'), act: () => openRename(x, y, c.name, v => setChannel(c, { name: v }, t('b.pe.chName'))),
     } },
     { t: 'item', label: 'Piano roll', kbd: 'F7', act: () => openRoll(c.id) },
-    { t: 'sub', label: t('b.pe.replace'), items: instrumentItems(p => replaceChannel(c, p)) },
+    { t: 'sub', label: t('b.pe.replace'), items: instrumentItems(p => replaceChannel(c, p), () => void openNebula(c.id)) },
     ...clipboardItems,
     { t: 'item', label: t('d.midi.mnImportCh'), title: t('d.midi.mnImportChTip'), act: () => void midiImport({ into: { pattern: pt.id, ch: c.id } }) },
     { t: 'item', label: t('d.xml.mnImportCh', { name: c.name }), title: t('d.xml.mnImportChTip'), act: () => void musicxmlImport({ into: { pattern: pt.id, ch: c.id } }) },
@@ -325,8 +326,10 @@ function pluginItems(pick: (p: InstrumentPick) => void): MenuItem[] {
 
 /** The instruments a channel can play, the same list for "+ Channel" and Replace: Synkopa's own
  *  instruments, the sample browser (drop a sample on a channel to replace it), then the plugins. */
-function stockInstrumentItems(pick: (p: InstrumentPick) => void): MenuItem[] {
+/** `find`: opens Nebula for this menu (to add a channel, or to replace one). */
+function stockInstrumentItems(pick: (p: InstrumentPick) => void, find?: () => void): MenuItem[] {
   const stock: MenuItem[] = [];
+  if (find) stock.push({ t: 'item', label: t('d.neb.menu'), glyph: APP_GLYPH.findSound, title: t('d.neb.menuTip'), act: find }, { t: 'sep' });
   const synth = presetItems('synth', pick);
   if (synth.length) stock.push({ t: 'sub', label: t('b.pe.menuSynth'), device: { t: 'inst', kind: 'synth' }, items: synth });
   stock.push({ t: 'item', label: 'Synkopa Instruments', device: { t: 'inst', kind: 'keys' }, act: () => pick({ kind: 'keys' }) });
@@ -342,9 +345,9 @@ function stockInstrumentItems(pick: (p: InstrumentPick) => void): MenuItem[] {
   );
   return stock;
 }
-function instrumentItems(pick: (p: InstrumentPick) => void): MenuItem[] {
+function instrumentItems(pick: (p: InstrumentPick) => void, find?: () => void): MenuItem[] {
   ensurePluginScan();
-  return [...stockInstrumentItems(pick), ...pluginItems(pick)];
+  return [...stockInstrumentItems(pick, find), ...pluginItems(pick)];
 }
 
 export function addChannelMenu(x: number, y: number) {
@@ -359,7 +362,7 @@ export function addChannelMenu(x: number, y: number) {
     // Open the instrument immediately so it can be played and edited.
     if (U.selCh != null && U.selCh !== before) toggleChannelWindow(U.selCh);
   };
-  const stock = stockInstrumentItems(add);
+  const stock = stockInstrumentItems(add, () => void openNebula());
   openMenu(x, y, [...stock, ...pluginItems(add)], 0);
   const menu = U.menu;
   if (!pluginScan()) {

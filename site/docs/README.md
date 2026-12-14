@@ -22,6 +22,10 @@ select `site/docs` as the project root.
 - `playlist-tempo-meter.webp` shows the Playlist in browser development mode at `cb4fb9f`.
   The time signatures and tempo points were added through the ruler and Tempo lane menus.
 
+- `nebula.webp` shows Nebula at 1366x768 in browser development mode with the Night Tram demo,
+  the Velvet bass channel selected and the query “warm soft keys without bells”. The map and
+  the measurements come from `ui/src/data/nebula.json` (`node scripts/nebula-data.mjs`).
+
 Effects, instruments, library sounds, and recording steps use captures of the Synkopa
 frontend at `a672f09` in browser development mode. The demo inputs, plugin values,
 and meters shown in these captures illustrate the controls.

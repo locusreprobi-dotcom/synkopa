@@ -24,6 +24,8 @@ use crate::synth::MetronomeSound;
 mod analysis;
 mod chord_audition;
 pub use chord_audition::{AuditionMix, AuditionRequest, AuditionSpan};
+mod sound_audition;
+pub use sound_audition::{SoundAudition, SoundFallback, SoundMode, SoundPlayed};
 mod clip_sampler;
 mod graph;
 mod import;
@@ -694,6 +696,7 @@ pub struct Engine {
     /// Threads an offline render may use for the insert chains.
     render_workers: std::sync::atomic::AtomicUsize,
     chord_auditions: Mutex<chord_audition::AuditionCache>,
+    sound_auditions: Mutex<sound_audition::SoundCache>,
     /// The cancel flag of the newest chord audition request (`begin_chord_audition`).
     audition_cancel: Mutex<Arc<AtomicBool>>,
     /// The mix assistant listens while playing (`crate::masking`; on by default).
@@ -809,6 +812,7 @@ impl Engine {
             midi_out_sink: Mutex::new(None),
             transport_control: Mutex::new(()),
             chord_auditions: Mutex::default(),
+            sound_auditions: Mutex::default(),
             audition_cancel: Mutex::default(),
             render_workers: std::sync::atomic::AtomicUsize::new(
                 std::thread::available_parallelism().map(|n| n.get().saturating_sub(2).clamp(1, 8)).unwrap_or(1),

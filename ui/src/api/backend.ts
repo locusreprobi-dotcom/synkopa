@@ -12,7 +12,7 @@ import type { MidiMap, ProjectMeta, MidiTransportConfig, MidiTransportEvent,
   KeysStatus, LibraryFiles, LibraryList, LibraryProgress, SampleAnalysisBatch, SampleAnalyzed, ProjectKey, Melody, MelodyChannel, MidiDevice, MidiNoteEvent, MidiOutputs, MidiStatus, VelocityCurve, ModelProgress, AppInfo, UpdateInfo, UpdateProgress, MusicAnalysis, MetronomeSound, AutoVocalPlan, AutoVocalResult, AutoVocalStyle, MasterListenResult, Op, OpenResult, PitchAnalysis, ProjectTemplate, RecentDraft, RecentProject, PitchTarget, RecoveredProject, RefTune, SaveResult, StateDto, TransportDto, PluginFolders, PluginScan, PluginScanTarget, PluginParam, PluginCrashSuspect, PluginWho, StoreCatalog, StoreLink,
   AudioToMidiArgs, AudioToMidiResult, RenderVoiceResult, VoiceBanksResult, ExtractStemsResult, StemId, StemModelStatus, StemsProgress,
   CleanupAnalysis, CleanupApplyResult, CleanupModelStatus, CleanupProgress, CleanupSettings,
-  ChordAnalysis, ChordDetail, ChordModelStatus, InsertChords, StructureModelStatus, StructureProgress, ChordsToPatternArgs, ChordsToPatternResult, ChordAuditionArgs, ChordAuditionResult,
+  ChordAnalysis, ChordDetail, ChordModelStatus, InsertChords, StructureModelStatus, StructureProgress, ChordsToPatternArgs, ChordsToPatternResult, ChordAuditionArgs, ChordAuditionResult, SoundAuditionArgs, SoundAuditionResult,
 } from './types';
 
 /** A key pressed (`down`) or released in a focused plugin window that Synkopa answers (`KeyboardEvent.code` / `.key`). */
@@ -166,6 +166,8 @@ export interface Backend {
    *  the Playlist from the bar of the first chord on a free track below the audio. One undo step. */
   /** Hear a chord loop or part (see `ChordAuditionArgs`); `previewStop` stops it. Not an edit. */
   chordsAudition(args: ChordAuditionArgs): Promise<ChordAuditionResult>;
+  /** Nebula: hear a factory instrument on the selected channel's notes (see `SoundAuditionArgs`). Not an edit. */
+  soundAudition(args: SoundAuditionArgs): Promise<SoundAuditionResult>;
   chordsToPattern(args: ChordsToPatternArgs): Promise<ChordsToPatternResult>;
   /** Convert to MIDI (melody): the clip's notes as a new pattern under it in one undo step; `preview` changes nothing. */
   audioToMidi(args: AudioToMidiArgs): Promise<AudioToMidiResult>;

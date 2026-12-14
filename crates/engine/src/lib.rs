@@ -19,6 +19,7 @@ pub mod model;
 pub mod music;
 pub mod musicbox;
 pub mod musicxml;
+pub mod nebula;
 pub mod notation;
 pub mod note_track;
 pub mod ops;
@@ -67,8 +68,8 @@ pub mod vocal;
 pub use engine::{
     decay_hold_s, pattern_project, AppliedCleanup, AuditionMix, AuditionRequest, AuditionSpan, CleanupTarget, ClipSample, Engine,
     EngineError, InPlace, MadeUnique, NoPlugins, PlacedStems, PluginFactory, PreviewWave, Relink, RelinkSearch, Relinked, RenderProgress,
-    RenderTail, StateDto, StemFile, StemRegion, TailReport, TransportDto, AUTO_TAIL_MAX_S, DECAY_FLOOR, DECLICK_S, IN_PLACE_MAX_TAIL_S,
-    PREVIEW_WAVE_PAIRS, STEMS_MAX_S,
+    RenderTail, SoundAudition, SoundFallback, SoundMode, SoundPlayed, StateDto, StemFile, StemRegion, TailReport, TransportDto,
+    AUTO_TAIL_MAX_S, DECAY_FLOOR, DECLICK_S, IN_PLACE_MAX_TAIL_S, PREVIEW_WAVE_PAIRS, STEMS_MAX_S,
 };
 pub use rt::Rt;
 /// The audio file extensions this build decodes: one list for the library, dialogs and relink.

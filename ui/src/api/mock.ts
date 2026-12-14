@@ -56,7 +56,7 @@ import { synthVocal, vocalAt, vocalPeaks, type VocalSample } from './mockVocal';
 import type {
   AudioToMidiArgs, ClipSample, AudioToMidiResult,
   PreviewWave,
-  AudioConfig, AudioStatus, LatencyReport, AnyBuiltinKind, AutoVocalPlan, AutoVocalResult, RenderVoiceResult, VoiceBanksResult, AutoVocalStyle, Catalog, MasterListenResult, Clip, ExportAudioOptions, ExportResult, ExportStemsOptions, ExportStemsResult, ExportVideoOptions, ExportVideoResult, F0ModelStatus, Fx, Id, KeysStatus, LibraryFiles, LibraryList, Melody, MelodyChannel, MidiDevice, MidiStatus, MidiTransportConfig, MidiTransportButton, VelocityCurve, MusicAnalysis, ChordAnalysis, ChordDetail, InsertChords, CoachChord, ChordModelStatus, StructureModelStatus, Structure, Section, ChordQuality, ChordSegment, ChordsToPatternArgs, ChordsToPatternResult, ChordAuditionArgs, ChordAuditionResult, Op, OpenResult, PitchAnalysis, PitchTarget, Project, RefTune, MidiBecomes, MidiExportResult, MidiImportArgs, MidiImportResult, MidiInfo, Channel, Note, Pattern, SaveResult, RecentProject, Source, StateDto, Track, TransportDto, PluginInfo, PluginParam, PluginRef, PluginScan, PluginScanProblem, PluginScanTarget, PluginCrashSuspect, PluginWho, RelinkCandidate, StoreCatalog, StoreLink,
+  AudioConfig, AudioStatus, LatencyReport, AnyBuiltinKind, AutoVocalPlan, AutoVocalResult, RenderVoiceResult, VoiceBanksResult, AutoVocalStyle, Catalog, MasterListenResult, Clip, ExportAudioOptions, ExportResult, ExportStemsOptions, ExportStemsResult, ExportVideoOptions, ExportVideoResult, F0ModelStatus, Fx, Id, KeysStatus, LibraryFiles, LibraryList, Melody, MelodyChannel, MidiDevice, MidiStatus, MidiTransportConfig, MidiTransportButton, VelocityCurve, MusicAnalysis, ChordAnalysis, ChordDetail, InsertChords, CoachChord, ChordModelStatus, StructureModelStatus, Structure, Section, ChordQuality, ChordSegment, ChordsToPatternArgs, ChordsToPatternResult, ChordAuditionArgs, ChordAuditionResult, SoundAuditionArgs, SoundAuditionResult, SoundFallback, Op, OpenResult, PitchAnalysis, PitchTarget, Project, RefTune, MidiBecomes, MidiExportResult, MidiImportArgs, MidiImportResult, MidiInfo, Channel, Note, Pattern, SaveResult, RecentProject, Source, StateDto, Track, TransportDto, PluginInfo, PluginParam, PluginRef, PluginScan, PluginScanProblem, PluginScanTarget, PluginCrashSuspect, PluginWho, RelinkCandidate, StoreCatalog, StoreLink,
   ExtractStemsResult, StemId, StemModelStatus, StemsProgress, SampleAnalyzed, SampleInfo, ProjectKey, MidiMap,
   CleanupAnalysis, CleanupApplyResult, CleanupModelStatus, CleanupProgress, CleanupSettings,
   MusicXmlExportResult, MusicXmlImportArgs, MusicXmlImportResult, MusicXmlInfo, NotationEvent, NotationMeasure, NotationScore, StaffViewArgs, StaffViewResult,
@@ -1667,9 +1667,44 @@ export class MockBackend implements Backend {
     if (!keep) this.preview = { t0: performance.now(), dur: once ? secs : Infinity, off: 0, chordLoopSecs: once ? undefined : secs };
     return { id, from, to, beats, secs };
   }
+  /** The last Nebula audition: what the engine would render (tests read it). */
+  soundAuditionPlaying: null | { args: SoundAuditionArgs; result: SoundAuditionResult } = null;
+  private soundCache: string[] = [];
+  async soundAudition(a: SoundAuditionArgs): Promise<SoundAuditionResult> {
+    // the engine's rules: never while the song plays, a newer request wins, the project is untouched
+    if (this.tr.playing || this.patPlay) throw new Error('stop playback to audition a sound');
+    if (a.candidate.kind === 'plugin' || a.candidate.kind === 'sample') throw new Error('Nebula auditions factory instruments only');
+    const prev = this.soundAuditionPlaying ? this.preview : null;
+    this.interruptChordAudition();
+    const generation = this.previewGeneration;
+    await Promise.resolve();
+    if (generation !== this.previewGeneration) throw new Error('cancelled');
+    const ch = a.channel == null ? null : (this.p.channels ?? []).find(c => c.id === a.channel) ?? null;
+    const pat = a.pattern == null ? null : this.p.patterns.find(p => p.id === a.pattern) ?? null;
+    const notes = ch && pat ? pat.notes.filter(n => n.ch === ch.id && !n.muted) : [];
+    let fallback: SoundFallback | null = null;
+    if (a.mode === 'pattern') fallback = !ch ? 'noChannel' : !pat ? 'noPattern' : !notes.length ? 'noNotes' : null;
+    const mode = a.mode === 'pattern' && !fallback ? 'pattern' : 'note';
+    const tempo = tempoClock(this.p.tempoPoints, this.p.bpm);
+    const beats = mode === 'pattern' ? pat!.len : 2;
+    const secs = tempo.secondsAt(beats) - tempo.secondsAt(0) + (mode === 'note' ? 2.5 : 0);
+    const key = [this.revision, JSON.stringify(a.candidate), a.channel, a.pattern, mode, a.key ?? 60].join('|');
+    const cached = this.soundCache.includes(key);
+    this.soundCache = [key, ...this.soundCache.filter(k => k !== key)].slice(0, 8);
+    const result: SoundAuditionResult = { id: generation >>> 0, mode, fallback, beats, secs, notes: mode === 'pattern' ? notes.length : 1, cached, renderMs: cached ? 0 : 1, silent: false };
+    // a loop that replaces a loop of the same length keeps its position, as the audio engine does
+    const keep = mode === 'pattern' && prev?.chordLoopSecs === secs;
+    this.preview = { t0: keep ? prev!.t0 : performance.now(), dur: mode === 'pattern' ? Infinity : secs, off: 0, chordLoopSecs: mode === 'pattern' ? secs : undefined };
+    this.soundAuditionPlaying = { args: a, result };
+    return result;
+  }
   private interruptChordAudition() {
     this.previewGeneration++;
     this.pendingChordToken = undefined;
+    if (this.soundAuditionPlaying) {
+      this.soundAuditionPlaying = null;
+      this.preview = null;
+    }
     if (this.chordAudition) {
       this.chordAudition = null;
       this.preview = null;

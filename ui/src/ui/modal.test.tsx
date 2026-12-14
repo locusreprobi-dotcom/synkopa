@@ -122,6 +122,23 @@ describe('modal dialogs', () => {
     expect(d.close).toHaveBeenCalledTimes(1);
   });
 
+  it('the Esc that closes a dialog is not also the app\'s Esc (the window behind stays open)', async () => {
+    opener();
+    const d = dialog(['A'], { auto: 'A' });
+    await settle();
+    const seen: boolean[] = [];
+    // the app's handler runs after the dialog's, when the dialog is already gone
+    const app = (e: KeyboardEvent) => seen.push(modalOwnsKey(e));
+    window.addEventListener('keydown', app);
+    fireEvent.keyDown(d.btn('A'), { key: 'Escape' });
+    await settle();
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    window.removeEventListener('keydown', app);
+    expect(d.close).toHaveBeenCalledTimes(1);
+    // the closing Esc stays the dialog's; the next one is the app's again
+    expect(seen).toEqual([true, false]);
+  });
+
   it('Esc used by a control inside (a list, an edited name) does not close the dialog', async () => {
     opener();
     const d = dialog(['A'], { auto: 'A' });

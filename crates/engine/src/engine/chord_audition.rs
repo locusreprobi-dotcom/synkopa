@@ -28,16 +28,16 @@ impl AuditionMix {
 
 /// A request reserved before analysis. Stop, transport and newer previews supersede it.
 pub struct AuditionRequest {
-    generation: u64,
-    revision: u64,
+    pub(super) generation: u64,
+    pub(super) revision: u64,
     token: Option<u64>,
     /// Set by Stop and by a newer audition, so a stale render stops between blocks instead of
     /// running to its end while the next request waits for the cache.
-    cancel: Arc<AtomicBool>,
+    pub(super) cancel: Arc<AtomicBool>,
 }
 
 impl AuditionRequest {
-    fn check(&self, c: &Core) -> Result<(), EngineError> {
+    pub(super) fn check(&self, c: &Core) -> Result<(), EngineError> {
         if self.revision != c.revision {
             return Err(EngineError::Msg("the project changed while preparing the chord audition; play it again".into()));
         }

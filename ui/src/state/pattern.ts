@@ -8,14 +8,14 @@ import { inFilter, liveFilter, type RackFilter } from '../lib/rackGroups';
 import { topFloating } from './winOrder';
 import { t, tName } from '../lib/i18n';
 import { HYBRID_DEFAULT_INSTRUMENT, hybridLayerName, hybridView, newHybridChannel, newSynthChannel } from '../lib/synth';
-import { resonatorDefault } from '../lib/resonator';
+import { RES_PRESETS, resonatorDefault } from '../lib/resonator';
 import { nextRoleColor } from '../lib/color';
 import { guessIcon, sampleIcon } from '../ui/instIcons';
 import { planSplitByChannel } from '../lib/splitPattern';
 import { prefs } from './prefs';
 import { be } from '../api/backend';
 import { keysInstrument } from '../lib/keysCatalog';
-import { KEYS_DEFAULT_INSTRUMENT, KEYS_DYNAMICS, MB_BODY, MB_BRIGHTNESS, MB_MECHANICAL, MB_RELEASE, MB_RING, MB_SPREAD, SAMPLE_ROOT, samplerDefault, TOTAL_BEATS, tuneActive, VOL_UNITY, type Channel, type Id, type LibFile, type Note, type Op, type Pattern, type PluginInfo, type Project, type LoopMode } from '../api/types';
+import { KEYS_DEFAULT_INSTRUMENT, KEYS_DYNAMICS, MB_BODY, MB_BRIGHTNESS, MB_MECHANICAL, MB_RELEASE, MB_RING, MB_SPREAD, SAMPLE_ROOT, samplerDefault, TOTAL_BEATS, tuneActive, VOL_UNITY, type Channel, type Id, type LibFile, type Note, type Op, type Pattern, type PluginInfo, type Project, type LoopMode, type AutoTarget } from '../api/types';
 import { baseName, clamp, mod } from '../lib/format';
 import { barBeatsAt, compiledSig } from '../lib/signatures';
 import { barOf, barsText, burnChannelLoop, loopModeOf, cloneNotes, copyPattern, fitAutoLoops, laneFieldsOf, loops16Of, loopStepsOf, notesText, setChannelLoop, setLaneRate, setLoopMode, stepsOf } from '../lib/pattern';
@@ -555,6 +555,18 @@ export function addHybrid(name: string | null) {
 /** A new channel's colour: harmonious shade within its semantic role family, cycling so neighbours differ. */
 const freshColor = (role?: string | null) => nextRoleColor(role, channels().map(c => c.color));
 const keysChannel = (id: Id): Channel => ({ id, name: keysInstrument(KEYS_DEFAULT_INSTRUMENT)?.name ?? 'Grand Piano', color: '#e0a44a', kind: 'keys', keys: { instrument: KEYS_DEFAULT_INSTRUMENT, dynamics: KEYS_DYNAMICS.def }, vol: 0.7937, pan: 0, mute: false, solo: false, insert: null, root: 60 });
+/** A Keys channel playing `instrument` (named after it); unknown ids fall back to the default piano. */
+const keysChannelOf = (id: Id, instrument: string): Channel => {
+  const inst = keysInstrument(instrument);
+  if (!inst) return keysChannel(id);
+  const c = keysChannel(id);
+  return { ...c, name: inst.name, keys: { ...(c.kind === 'keys' ? c.keys : {}), instrument } } as Channel;
+};
+/** A Resonator channel loaded with factory preset `name` (as its preset menu loads it). */
+const resonatorPresetChannel = (id: Id, name: string): Channel => {
+  const p = RES_PRESETS.find(x => x.name === name);
+  return p ? ({ ...resonatorChannel(id), name: p.name, resonator: { preset: p.name, ...p.state } } as Channel) : resonatorChannel(id);
+};
 /** A new Music Box channel: the modeled tine instrument. */
 const musicBoxChannel = (id: Id): Channel => ({
   id, name: 'Music Box', color: '#cf8e52', kind: 'musicbox',
@@ -582,18 +594,45 @@ const pluginChannel = (id: Id, p: PluginInfo): Channel => ({
  * file's own pitch, if known), or a scanned VST3 instrument.
  */
 export type InstrumentPick =
-  | { kind: 'synth'; preset: string | null } | { kind: 'hybrid'; preset: string | null } | { kind: 'keys' } | { kind: 'musicbox' } | { kind: 'resonator' } | { kind: 'sample'; source: Id; root?: number }
+  | { kind: 'synth'; preset: string | null } | { kind: 'hybrid'; preset: string | null } | { kind: 'keys'; instrument?: string } | { kind: 'musicbox' }
+  | { kind: 'resonator'; preset?: string } | { kind: 'sample'; source: Id; root?: number }
   | { kind: 'plugin'; plugin: PluginInfo };
 function makeChannel(id: Id, pick: InstrumentPick): Channel | null {
   switch (pick.kind) {
     case 'synth': { const cat = S.catalog?.synth; if (!cat) { say(t('b.st.synthNA')); return null; } return newSynthChannel(cat, id, pick.preset, freshColor()); }
     case 'hybrid': { const cat = S.catalog; if (!cat?.hybrid) { say(t('b.st.synthNA')); return null; } return newHybridChannel(hybridView(cat.synth, cat.hybrid), id, pick.preset, freshColor()); }
-    case 'keys': return keysChannel(id);
+    case 'keys': return pick.instrument ? keysChannelOf(id, pick.instrument) : keysChannel(id);
     case 'musicbox': return musicBoxChannel(id);
-    case 'resonator': return resonatorChannel(id);
+    case 'resonator': return pick.preset ? resonatorPresetChannel(id, pick.preset) : resonatorChannel(id);
     case 'sample': { const src = S.project.sources.find(x => x.id === pick.source); return src ? samplerChannel(id, src, pick.root) : null; }
     case 'plugin': return pluginChannel(id, pick.plugin);
   }
+}
+/** The channel `pick` makes, not added (Nebula auditions exactly what Add channel would add). */
+export function pickedChannel(pick: InstrumentPick, id: Id = 0): Channel | null {
+  return makeChannel(id, pick);
+}
+/** A new channel playing `pick`, routed and selected like the + menu's: one undo step. Returns its id. */
+export function addPicked(pick: InstrumentPick): Id | null {
+  const id = allocId();
+  const made = makeChannel(id, pick); if (!made) return null;
+  const c = { ...made, color: freshColor(pick.kind === 'keys' ? 'piano' : guessIcon(made.name) ?? (pick.kind === 'synth' || pick.kind === 'hybrid' ? 'synth' : null)) };
+  commit(addChannelOps([c]), t('d.neb.addUndo', { name: c.name }));
+  selectChannel(c.id);
+  say(t('d.neb.addSay', { name: c.name }));
+  return c.id;
+}
+const AUTO_FAMILY: Partial<Record<AutoTarget['kind'], Channel['kind'][]>> = {
+  synth: ['synth', 'hybrid'], keys: ['keys'], musicBox: ['musicbox'], resonator: ['resonator'], pluginInst: [],
+};
+/** Automation lanes and MIDI-controller links on `c`'s instrument knobs that a channel of kind `to` cannot
+ *  follow (another instrument has other knobs): Replace leaves them pointing at nothing. */
+export function automationLostOnReplace(c: Channel, to: Channel['kind']): number {
+  const lost = (x: AutoTarget) => {
+    const fam = AUTO_FAMILY[x.kind];
+    return !!fam && 'chanId' in x && x.chanId === c.id && (c.kind !== to || x.kind === 'pluginInst' || !fam.includes(to));
+  };
+  return (S.project.automations ?? []).filter(a => lost(a.target)).length + (S.project.ccMaps ?? []).filter(m => lost(m.target)).length;
 }
 /**
  * FL "Replace": the channel plays another instrument. Its notes, level, pan, mute/solo, mixer

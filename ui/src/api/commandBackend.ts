@@ -68,6 +68,7 @@ export function createCommandBackend({ invoke, listen }: CommandTransport, platf
     structureModelInstall: () => invoke('structure_model_install'),
     structureCancel: clipId => invoke('structure_cancel', { clipId: clipId ?? null }),
     chordsAudition: args => invoke('chords_audition', { args }),
+    soundAudition: args => invoke('sound_audition', { args }),
     chordsToPattern: args => invoke('chords_to_pattern', { args }),
     audioToMidi: args => invoke('audio_to_midi', { args }),
     autoVocalPlan: a => invoke('auto_vocal_plan', { clipId: a.clipId, beatClipId: a.beatClipId ?? null, style: a.style ?? null, bakeRider: a.bakeRider ?? null }),
