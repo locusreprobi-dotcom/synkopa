@@ -346,7 +346,7 @@ impl Engine {
         project.channels.retain(|channel| Some(channel.id) == span.channel);
         self.snapshot_plugin_states(&mut project);
         let plugins = project
-            .chain_fx()
+            .addressable_fx()
             .filter_map(|at| at.fx.plugin.as_ref().map(|p| (at.fx.id, p.state.clone())))
             .chain(project.channels.iter().filter_map(|ch| match &ch.src {
                 ChannelSrc::Plugin { plugin } => Some((ch.id, plugin.state.clone())),

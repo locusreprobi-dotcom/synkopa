@@ -1293,6 +1293,19 @@ impl Engine {
                 Op::PutChannel { channel, .. } => channel.plugin().map(|p| (channel.id, p, true)),
                 _ => None,
             })
+            // a hosted effect added to, or put in a module's place inside, a Patcher (#679)
+            .chain(
+                ops.iter()
+                    .flat_map(|op| match op {
+                        Op::EditPatch { changes, .. } => changes.as_slice(),
+                        _ => &[],
+                    })
+                    .filter_map(|ch| match ch {
+                        crate::patch::PatchChange::Add { module } => module.fx.plugin.as_ref().map(|p| (module.fx.id, p, false)),
+                        crate::patch::PatchChange::Replace { fx, .. } => fx.plugin.as_ref().map(|p| (fx.id, p, false)),
+                        _ => None,
+                    }),
+            )
             .collect();
         if !added.is_empty() {
             self.factory.vet(&added);
@@ -1302,7 +1315,7 @@ impl Engine {
 
     /// [`PluginFactory::vet`] for every hosted plugin of `p` (outside the lock).
     fn vet_project(&self, p: &Project) {
-        let fx = p.chain_fx().filter_map(|at| at.fx.plugin.as_ref().map(|p| (at.fx.id, p, false)));
+        let fx = p.addressable_fx().filter_map(|at| at.fx.plugin.as_ref().map(|p| (at.fx.id, p, false)));
         let inst = p.channels.iter().filter_map(|c| c.plugin().map(|p| (c.id, p, true)));
         let all: Vec<(Id, &PluginRef, bool)> = fx.chain(inst).collect();
         if !all.is_empty() {
@@ -1333,6 +1346,15 @@ impl Engine {
         // snapshots just the (small) track list, to carry heights into the history below.
         let track_before =
             if !ops.is_empty() && ops.iter().all(|op| matches!(op, Op::PutTrack { .. })) { Some(c.project.tracks.clone()) } else { None };
+        // a hosted effect a Patcher edit removes, replaces or copies (#679): its running state
+        // goes into the project first, so undo brings it back and the copy starts from it
+        let takes_module = |ch: &crate::patch::PatchChange| {
+            use crate::patch::PatchChange::*;
+            matches!(ch, Remove { .. } | Replace { .. } | Duplicate { .. })
+        };
+        if ops.iter().any(|op| matches!(op, Op::EditPatch { changes, .. } if changes.iter().any(takes_module))) {
+            self.snapshot_plugin_states(&mut c.project);
+        }
         let before = if in_gesture { None } else { Some(c.project.clone()) };
         // plugin automation targets are validated here, not in `ops::apply_all`:
         // whether a parameter id exists is knowledge the plugin factory holds
@@ -1344,7 +1366,7 @@ impl Engine {
                     continue;
                 }
                 if let AutoTarget::Plugin { fx_id, param_id } = &automation.target {
-                    let in_project = c.project.find_fx(*fx_id).is_some_and(|(_, f)| f.kind == FxKind::Plugin);
+                    let in_project = c.project.locate_fx(*fx_id).is_some_and(|at| at.fx.kind == FxKind::Plugin);
                     if !in_project || !self.factory.has_plugin_param(*fx_id, *param_id) {
                         return Err(EngineError::Msg(format!(
                             "{ERR_INVALID_TARGET} effect {fx_id} has no plugin parameter {param_id} to automate"
@@ -2388,7 +2410,7 @@ impl Engine {
                 None
             } else {
                 let detail: Vec<crate::analysis::Detail> =
-                    c.watch.iter().map(|id| crate::analysis::Detail::of(c.project.fx_slot(*id).map(|at| at.fx.kind))).collect();
+                    c.watch.iter().map(|id| crate::analysis::Detail::of(c.project.locate_fx(*id).map(|at| at.fx.kind))).collect();
                 Some(w.analyzer.analyze(&c_watch(&c.watch), &detail, &shared))
             };
             let w = c.wires.as_mut().unwrap();

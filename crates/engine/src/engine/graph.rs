@@ -17,15 +17,14 @@ impl Engine {
 
     pub(crate) fn snapshot_plugin_states(&self, project: &mut Project) {
         let factory = &self.factory;
-        for m in project.inserts.iter_mut() {
-            for f in m.fx.iter_mut() {
-                if let Some(pl) = f.plugin.as_mut() {
-                    if let Some(st) = factory.state(f.id) {
-                        pl.state = Some(st);
-                    }
+        // a hosted effect inside a Patcher (#679) keeps its state the same way
+        project.for_each_addressable_mut(|at| {
+            if let Some(pl) = at.fx.plugin.as_mut() {
+                if let Some(st) = factory.state(at.fx.id) {
+                    pl.state = Some(st);
                 }
             }
-        }
+        });
         for ch in project.channels.iter_mut() {
             if let ChannelSrc::Plugin { plugin } = &mut ch.src {
                 if let Some(st) = factory.state(ch.id) {
@@ -307,9 +306,9 @@ impl Engine {
         let project = &mut c.project;
         // a Community effect has no saved state of its own: a reload is a fresh instance with
         // the slot's parameters (after its guest code faulted)
-        let community = project.find_fx(id).is_some_and(|(_, f)| f.kind == FxKind::Community);
+        let community = project.locate_fx(id).is_some_and(|at| at.fx.kind == FxKind::Community);
         if !community {
-            let plugin = match project.fx_slot_mut(id) {
+            let plugin = match project.locate_fx_mut(id) {
                 Some(at) => at.fx.plugin.as_mut(),
                 None => project.channels.iter_mut().find(|ch| ch.id == id).and_then(|ch| match &mut ch.src {
                     ChannelSrc::Plugin { plugin } => Some(plugin),
@@ -1560,7 +1559,7 @@ pub(super) fn resolve_target(p: &Project, t: &AutoTarget) -> Option<TargetRt> {
 pub(super) fn resolve_target_with(p: &Project, t: &AutoTarget, factory: &dyn PluginFactory) -> Option<TargetRt> {
     Some(match t {
         AutoTarget::Fx { fx_id, param } => {
-            let (_, f) = p.find_fx(*fx_id)?;
+            let f = p.locate_fx(*fx_id)?.fx;
             if f.kind == FxKind::Community {
                 let ids = f.community.as_ref().and_then(|c| factory.community_param_ids(c))?;
                 let idx = ids.iter().position(|id| id == param)?;
@@ -1592,7 +1591,7 @@ pub(super) fn resolve_target_with(p: &Project, t: &AutoTarget, factory: &dyn Plu
             }
         }
         AutoTarget::Mix { fx_id } => {
-            p.find_fx(*fx_id)?;
+            p.locate_fx(*fx_id)?;
             TargetRt::Mix { fx: *fx_id }
         }
         AutoTarget::InsertVol { id } => TargetRt::InsVol(p.inserts.iter().position(|m| m.id == *id)?),
@@ -1665,7 +1664,7 @@ pub(super) fn resolve_target_with(p: &Project, t: &AutoTarget, factory: &dyn Plu
             TargetRt::ResKnob(i, k)
         }
         AutoTarget::Plugin { fx_id, param_id } => {
-            p.find_fx(*fx_id).filter(|(_, f)| f.kind == FxKind::Plugin)?;
+            p.locate_fx(*fx_id).filter(|at| at.fx.kind == FxKind::Plugin)?;
             TargetRt::PluginParam { fx: *fx_id, param_id: *param_id }
         }
         AutoTarget::PluginInst { chan_id, param_id } => {
