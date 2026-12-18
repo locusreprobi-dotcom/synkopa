@@ -608,14 +608,17 @@ export class MockBackend implements Backend {
   }
   async undo() {
     const step = this.undoStack.pop();
-    if (step) { this.redoStack.push({ p: this.p, label: step.label, id: step.id }); this.p = step.p; this.changed(); }
+    if (step) { this.redoStack.push({ p: this.p, label: step.label, id: step.id }); this.p = this.restore(step.p); this.changed(); }
     return this.dto();
   }
   async redo() {
     const step = this.redoStack.pop();
-    if (step) { this.undoStack.push({ p: this.p, label: step.label, id: step.id }); this.p = step.p; this.changed(); }
+    if (step) { this.undoStack.push({ p: this.p, label: step.label, id: step.id }); this.p = this.restore(step.p); this.changed(); }
     return this.dto();
   }
+  /** engine.rs `time_travel_locked`: a snapshot comes back with the id high-water mark of now, so an
+   *  id handed out before the undo (a Patcher's cables and modules included) is never handed out again. */
+  private restore(p: Project): Project { p.nextId = Math.max(p.nextId, this.p.nextId); return p; }
   async undoHistory() {
     // engine.rs `undo_history`: labels and step ids only (never clone the snapshots); the now
     // sits at undo.length, between the two arrays, and no row lists it
@@ -644,8 +647,8 @@ export class MockBackend implements Backend {
     }
     this.gesture = null; this.gestureLabel = undefined; this.gestureUnreported = false;
     for (let k = 0; k < Math.abs(hops); k++) {
-      if (hops < 0) { const step = this.undoStack.pop()!; this.redoStack.push({ p: this.p, label: step.label, id: step.id }); this.p = step.p; }
-      else { const step = this.redoStack.pop()!; this.undoStack.push({ p: this.p, label: step.label, id: step.id }); this.p = step.p; }
+      if (hops < 0) { const step = this.undoStack.pop()!; this.redoStack.push({ p: this.p, label: step.label, id: step.id }); this.p = this.restore(step.p); }
+      else { const step = this.redoStack.pop()!; this.undoStack.push({ p: this.p, label: step.label, id: step.id }); this.p = this.restore(step.p); }
     }
     if (hops !== 0) { this.revision += Math.abs(hops); this.emit('state', this.dto()); }
     return this.dto();

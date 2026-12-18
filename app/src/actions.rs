@@ -264,9 +264,32 @@ pub fn parse_kind(s: &str) -> R<FxKind> {
     })
 }
 
+/// Why the Patcher (#679) cannot be made or rewired from the app or the CLI yet: its graph is
+/// stored and edited by the engine, but not processed, and it has no map to edit it in.
+pub const ERR_PATCHER_UNRELEASED: &str = "the Patcher is not available yet";
+
+/// Refuses the ops that would make a Patcher or change its graph. The engine takes them (its
+/// tests and the browser mock's fixtures do); the app and the CLI do not, until the Patcher
+/// can be heard and edited.
+pub fn refuse_unreleased(p: &wave_engine::Project, ops: &[Op]) -> R<()> {
+    let makes = |op: &Op| match op {
+        Op::EditPatch { .. } => true,
+        Op::PutFx { fx, .. } => fx.kind == FxKind::Patcher && p.fx_slot(fx.id).is_none_or(|at| at.fx.kind != FxKind::Patcher),
+        Op::PutInsert { insert } => p.insert(insert.id).is_none() && insert.fx.iter().any(|f| f.kind == FxKind::Patcher),
+        _ => false,
+    };
+    if ops.iter().any(makes) {
+        return Err(ERR_PATCHER_UNRELEASED.into());
+    }
+    Ok(())
+}
+
 pub fn add_fx(app: &dyn Host, insert_id: u64, kind: FxKind, preset: Option<usize>, index: Option<usize>) -> R<(u64, u64)> {
     if kind == FxKind::Plugin {
         return Err("use plugin_add for hosted plugins".into());
+    }
+    if kind == FxKind::Patcher {
+        return Err(ERR_PATCHER_UNRELEASED.into());
     }
     let p = app.engine().project();
     if p.insert(insert_id).is_none() {
@@ -1269,6 +1292,7 @@ pub fn plugin_add(app: &dyn Host, insert_id: u64, format: &str, path: &str, cid:
         community: None,
         maps: None,
         listen: None,
+        patch: None,
         key: None,
     };
     let rev = app.engine().apply(&[Op::PutFx { insert_id, fx, index }], false, None).map_err(|e| e.to_string())?;
@@ -3792,6 +3816,7 @@ pub fn control(app: &dyn Host, cmd: &str, a: &Value, if_revision: Option<u64>, l
         "apply" => {
             let ops: Vec<Op> =
                 serde_json::from_value(arg(a, "ops").cloned().unwrap_or(json!([]))).map_err(|er| format!("BAD_OPS: {er}"))?;
+            refuse_unreleased(&e.project(), &ops)?;
             e.apply_labeled(&ops, false, if_revision, label).map(ok_rev).map_err(|er| er.to_string())
         }
         "undo" => Ok(json!({ "undone": e.undo() })),

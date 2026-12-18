@@ -75,6 +75,13 @@ pub enum Op {
         fx_id: Id,
         to: usize,
     },
+    /// Changes a Patcher's graph (#679) as one edit: modules, cables, their levels and their
+    /// places on the map ([`crate::patch::PatchChange`]). The whole batch is checked when it
+    /// ends; a refused batch changes nothing.
+    EditPatch {
+        patcher_id: Id,
+        changes: Vec<crate::patch::PatchChange>,
+    },
     /// Insert or replace a pattern. Notes may still say `inst` instead of `ch` (old
     /// scripts): they get that instrument's built-in channel (created if missing). `len` is
     /// derived (the notes' end rounded up to a bar, at least `minLen`); whatever is sent is
@@ -543,10 +550,25 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
                 }
                 None => {
                     let mut m = insert.clone();
-                    for f in &m.fx {
-                        bump(p, f.id);
-                    }
                     m.fx.retain(|f| f.kind != FxKind::Plugin);
+                    // a Patcher comes with its graph, checked like any new one; hosted plugins
+                    // inside it are left out like hosted slots (they are added with `putFx`)
+                    let mut taken = crate::patch::ids_outside(p, None);
+                    for f in &mut m.fx {
+                        if f.kind == FxKind::Patcher {
+                            if let Some(g) = f.patch.as_mut() {
+                                crate::patch::drop_hosted(g);
+                            }
+                            *f = crate::patch::create(p, f.clone(), &taken)?;
+                        } else if f.patch.is_some() {
+                            return Err(OpError::Invalid("only a Patcher has `patch`".into()));
+                        }
+                        taken.extend(crate::patch::ids_of(f));
+                    }
+                    let ids: Vec<Id> = insert.fx.iter().chain(&m.fx).flat_map(crate::patch::ids_of).collect();
+                    for id in ids {
+                        bump(p, id);
+                    }
                     p.inserts.push(m);
                     d.mixer = true;
                 }
@@ -559,14 +581,17 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
             if p.insert(*id).is_none() {
                 return Err(OpError::Missing { what: "insert", id: *id });
             }
+            let inner: HashSet<Id> =
+                p.inserts.iter().filter(|m| m.id == *id).flat_map(|m| m.fx.iter().flat_map(crate::patch::module_ids)).collect();
             p.inserts.retain(|m| m.id != *id);
+            crate::patch::drop_fx_targets(p, &inner);
             crate::routing::forget(p, *id);
             // effects listening to it as their sidechain go back to their own signal
-            for at in p.addressable_fx_mut() {
+            p.for_each_addressable_mut(|at| {
                 if at.fx.key == Some(*id) {
                     at.fx.key = None;
                 }
-            }
+            });
             // ...and the mix assistant forgets the pairs it was in
             p.mask_ignore.retain(|q| q[0] != *id && q[1] != *id);
             for t in &mut p.tracks {
@@ -599,38 +624,69 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
         }
         Op::PutFx { insert_id, fx, index } => {
             validate_fx(fx)?;
+            if let Some(at) = p.locate_fx(fx.id).filter(|at| at.owner.is_some()) {
+                let (owner, old) = (at.owner.unwrap_or_default(), at.fx);
+                if at.insert.id != *insert_id || old.kind != fx.kind {
+                    return Err(OpError::Invalid(format!("effect {} cannot change insert or type; remove and add it", fx.id)));
+                }
+                if index.is_some() {
+                    return Err(OpError::Invalid(format!("effect {} is inside Patcher {owner}: it has no slot index", fx.id)));
+                }
+                crate::patch::check_module_fx(fx)?;
+                check_same_engine(old, fx)?;
+                let replan = old.bypass != fx.bypass || crate::catalog::latency(old, 48000.0) != crate::catalog::latency(fx, 48000.0);
+                *p.locate_fx_mut(fx.id).unwrap().fx = fx.clone();
+                d.params = true;
+                d.mixer |= replan;
+                return Ok(d);
+            }
             validate_key(p, *insert_id, fx)?;
             // an id already in the project, wherever it is, is this effect: never a second one
             if let Some(at) = p.locate_fx(fx.id) {
                 let old = at.fx;
-                if at.insert.id != *insert_id || at.owner.is_some() || old.kind != fx.kind {
+                if at.insert.id != *insert_id || old.kind != fx.kind {
                     return Err(OpError::Invalid(format!("effect {} cannot change insert or type; remove and add it", fx.id)));
                 }
-                let plugin_changed =
-                    old.plugin.as_ref().map(|x| (&x.format, &x.path, &x.cid)) != fx.plugin.as_ref().map(|x| (&x.format, &x.path, &x.cid));
-                if plugin_changed {
-                    return Err(OpError::Invalid("a plugin slot cannot swap its plugin; remove and add it".into()));
-                }
-                if old.community != fx.community {
-                    return Err(OpError::Invalid("a community effect slot cannot swap its package; remove and add it".into()));
-                }
+                check_same_engine(old, fx)?;
                 // a parameter that changes the effect's latency (look-ahead) re-plans the PDC
                 // so does a new sidechain: it reorders the inserts (the key is processed first)
                 let bypass_changed = old.bypass != fx.bypass
                     || old.key != fx.key
                     || crate::catalog::latency(old, 48000.0) != crate::catalog::latency(fx, 48000.0);
-                *p.fx_slot_mut(fx.id).unwrap().fx = fx.clone();
+                // a Patcher's own controls: its graph changes only by `editPatch`
+                let mut new = fx.clone();
+                if old.kind == FxKind::Patcher {
+                    new.patch = old.patch.clone();
+                }
+                *p.fx_slot_mut(fx.id).unwrap().fx = new;
                 d.params = true;
                 d.mixer |= bypass_changed;
             } else {
-                let m = p.inserts.iter_mut().find(|m| m.id == *insert_id).ok_or(OpError::Missing { what: "insert", id: *insert_id })?;
+                if p.addressable_fx().any(|at| at.fx.id == fx.id) {
+                    return Err(OpError::Invalid(format!("id {} is used more than once in the project", fx.id)));
+                }
+                let pos = p.inserts.iter().position(|m| m.id == *insert_id).ok_or(OpError::Missing { what: "insert", id: *insert_id })?;
+                let fx = if fx.kind == FxKind::Patcher {
+                    let outside = crate::patch::ids_outside(p, None);
+                    crate::patch::create(p, fx.clone(), &outside)?
+                } else {
+                    fx.clone()
+                };
+                for id in crate::patch::ids_of(&fx) {
+                    bump(p, id);
+                }
+                let m = &mut p.inserts[pos];
                 let at = index.unwrap_or(m.fx.len()).min(m.fx.len());
-                m.fx.insert(at, fx.clone());
-                bump(p, fx.id);
+                m.fx.insert(at, fx);
                 d.mixer = true;
             }
         }
+        Op::EditPatch { patcher_id, changes } => {
+            d.merge(crate::patch::edit(p, *patcher_id, changes)?);
+        }
         Op::RemoveFx { fx_id } => {
+            refuse_inner(p, *fx_id, "remove")?;
+            let inner: HashSet<Id> = p.chain_fx().filter(|at| at.fx.id == *fx_id).flat_map(|at| crate::patch::module_ids(at.fx)).collect();
             let mut found = false;
             for m in &mut p.inserts {
                 let n = m.fx.len();
@@ -640,12 +696,14 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
             if !found {
                 return Err(OpError::Missing { what: "effect", id: *fx_id });
             }
+            crate::patch::drop_fx_targets(p, &inner);
             d.mixer = true;
         }
         Op::MoveFx { fx_id, to } => {
-            let (insert, from) =
-                p.fx_slot(*fx_id).map(|at| (at.insert.id, at.slot)).ok_or(OpError::Missing { what: "effect", id: *fx_id })?;
-            let m = p.inserts.iter_mut().find(|m| m.id == insert).unwrap();
+            refuse_inner(p, *fx_id, "move")?;
+            // by position, not insert id: a scripted project may repeat an insert id
+            let (pos, from) = p.fx_slot(*fx_id).map(|at| (at.pos, at.slot)).ok_or(OpError::Missing { what: "effect", id: *fx_id })?;
+            let m = &mut p.inserts[pos];
             let f = m.fx.remove(from);
             let to = (*to).min(m.fx.len());
             m.fx.insert(to, f);
@@ -1652,7 +1710,33 @@ fn validate_key(p: &Project, insert_id: Id, fx: &Fx) -> Result<(), OpError> {
     Ok(())
 }
 
-fn validate_fx(fx: &Fx) -> Result<(), OpError> {
+/// An effect inside a Patcher is changed by `editPatch`, not by the slot ops.
+fn refuse_inner(p: &Project, fx_id: Id, verb: &str) -> Result<(), OpError> {
+    if p.fx_slot(fx_id).is_none() {
+        if let Some(owner) = p.locate_fx(fx_id).and_then(|at| at.owner) {
+            return Err(OpError::Invalid(format!("effect {fx_id} is inside Patcher {owner}: {verb} it with editPatch")));
+        }
+    }
+    Ok(())
+}
+
+/// A hosted plugin or community effect keeps what it hosts: another one is another effect.
+fn check_same_engine(old: &Fx, fx: &Fx) -> Result<(), OpError> {
+    let plugin_changed =
+        old.plugin.as_ref().map(|x| (&x.format, &x.path, &x.cid)) != fx.plugin.as_ref().map(|x| (&x.format, &x.path, &x.cid));
+    if plugin_changed {
+        return Err(OpError::Invalid("a plugin slot cannot swap its plugin; remove and add it".into()));
+    }
+    if old.community != fx.community {
+        return Err(OpError::Invalid("a community effect slot cannot swap its package; remove and add it".into()));
+    }
+    Ok(())
+}
+
+pub(crate) fn validate_fx(fx: &Fx) -> Result<(), OpError> {
+    if fx.patch.is_some() && fx.kind != FxKind::Patcher {
+        return Err(OpError::Invalid("only a Patcher has `patch`".into()));
+    }
     if fx.kind == FxKind::Eq {
         match &fx.bands {
             Some(b) if b.len() <= MAX_BANDS => {}

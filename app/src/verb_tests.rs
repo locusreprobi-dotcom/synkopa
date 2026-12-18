@@ -870,3 +870,22 @@ fn a_hybrid_plays_a_source_of_the_project_and_lets_it_go() {
     let s = control(&h, "channels", &json!({ "synth": "" }), None, None).unwrap()["added"].as_u64().unwrap();
     assert!(control(&h, "channels", &json!({ "ch": s, "sample": "my loop" }), None, None).unwrap_err().contains("is not a Hybrid"));
 }
+
+/// The Patcher (#679) is in the engine but not released: the shared `apply` and `add_fx`
+/// verbs refuse to make one or change its graph, and nothing changes.
+#[test]
+fn the_patcher_cannot_be_made_from_the_app_or_the_cli_yet() {
+    let h = Headless::new(Project::empty());
+    let rev = h.engine().revision();
+    let id = h.engine().project().next_id;
+    let fx = json!({ "id": id, "type": "patcher", "bypass": false });
+    for ops in [json!([{ "op": "putFx", "insertId": 1, "fx": fx }]), json!([{ "op": "editPatch", "patcherId": id, "changes": [] }])] {
+        let err = control(&h, "apply", &json!({ "ops": ops }), None, None).unwrap_err();
+        assert_eq!(err, super::ERR_PATCHER_UNRELEASED);
+    }
+    let err = control(&h, "add_fx", &json!({ "insertId": 1, "type": "patcher" }), None, None).unwrap_err();
+    assert_eq!(err, super::ERR_PATCHER_UNRELEASED);
+    assert_eq!(h.engine().revision(), rev);
+    // everything else still goes through
+    control(&h, "apply", &json!({ "ops": [{ "op": "setBpm", "bpm": 99.0 }] }), None, None).unwrap();
+}

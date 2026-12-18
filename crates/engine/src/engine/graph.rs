@@ -36,7 +36,7 @@ impl Engine {
     }
 
     /// Pushes the project to the audio thread.
-    pub(crate) fn sync(&self, c: &mut Core, d: Dirty) {
+    pub(crate) fn sync(&self, c: &mut Core, mut d: Dirty) {
         if d.timeline {
             // Evict before building the timeline and before the app checks has_keys_bank
             // to schedule a background reload. Source ids can survive relinks and project swaps.
@@ -61,8 +61,14 @@ impl Engine {
             }
         }
         self.refresh_midi(c);
+        if d.mixer {
+            refresh_patch_errors(c);
+        }
         let Some(w) = c.wires.as_ref() else { return };
         let (sr, max_block) = (w.sr, w.max_block);
+        // a graph or mix the full queue dropped last time goes out again with this sync
+        d.mixer |= std::mem::take(&mut c.graph_retry);
+        d.params |= std::mem::take(&mut c.mix_retry);
         // synth & resonator instances first, so a new timeline never plays a channel without one
         sync_synths(c, sr);
         // a timeline the full queue dropped last time goes out again with this sync
@@ -93,21 +99,28 @@ impl Engine {
             for s in graph.inserts.iter_mut().flat_map(|i| i.fx.iter_mut()) {
                 s.fresh = c.replace_fx.contains(&s.id);
             }
-            c.replace_fx.clear();
             c.fx_errors = errs;
             c.plugin_lat = hosted;
             c.plugin_side = side;
-            c.live_fx = graph.inserts.iter().flat_map(|i| i.fx.iter().map(|s| (s.id, s.kind))).collect();
-            c.sent_params = c.project.chain_fx().map(|at| (at.fx.id, fx_send(at.fx, &c.project, &*self.factory))).collect();
+            let live: HashMap<Id, FxKind> = graph.inserts.iter().flat_map(|i| i.fx.iter().map(|s| (s.id, s.kind))).collect();
             // fresh processors got their maps in `build_graph`; carried ones keep what they had
             let fresh: HashSet<Id> = graph.inserts.iter().flat_map(|i| i.fx.iter()).filter(|s| s.proc.is_some()).map(|s| s.id).collect();
-            c.sent_maps.retain(|id, _| now.contains_key(id) && !fresh.contains(id));
-            for f in c.project.chain_fx().map(|at| at.fx) {
-                if let (true, Some(m)) = (fresh.contains(&f.id), f.maps.as_ref()) {
-                    c.sent_maps.insert(f.id, m.clone());
+            // what the audio thread holds moves only once it has the graph: a full queue leaves
+            // the caches behind, so the next sync (housekeeping, see `graph_retry`) rebuilds
+            // the same graph and sends it again
+            if send(c, Cmd::Graph(Box::new(graph))) {
+                c.replace_fx.clear();
+                c.live_fx = live;
+                c.sent_params = c.project.chain_fx().map(|at| (at.fx.id, fx_send(at.fx, &c.project, &*self.factory))).collect();
+                c.sent_maps.retain(|id, _| now.contains_key(id) && !fresh.contains(id));
+                for f in c.project.chain_fx().map(|at| at.fx) {
+                    if let (true, Some(m)) = (fresh.contains(&f.id), f.maps.as_ref()) {
+                        c.sent_maps.insert(f.id, m.clone());
+                    }
                 }
+            } else {
+                c.graph_retry = true;
             }
-            send(c, Cmd::Graph(Box::new(graph)));
         } else if d.params || defer {
             send_mix(c, &*self.factory);
         }
@@ -120,8 +133,11 @@ impl Engine {
                 .map(|(id, m)| (id, m.clone()))
                 .collect();
             for (id, m) in changed {
-                send(c, Cmd::FxData { fx: id, data: Box::new(m.clone()) });
-                c.sent_maps.insert(id, m);
+                if send(c, Cmd::FxData { fx: id, data: Box::new(m.clone()) }) {
+                    c.sent_maps.insert(id, m);
+                } else {
+                    c.mix_retry = true;
+                }
             }
         }
         // A mixer rebuild can shift insert indices without changing the song timeline.
@@ -381,12 +397,35 @@ pub(crate) fn c_watch(w: &[Id]) -> Vec<Id> {
 /// Brings the audio thread's synth instances in line with the project's synth channels:
 /// new channels get an instance (built here, off the audio thread), changed ones their new
 /// patch, removed ones are dropped.
+/// A Patcher whose graph breaks a rule (read from a file that way) keeps it and says why, on
+/// its slot, with or without an audio device. The error goes once the graph is repaired or the
+/// Patcher is gone.
+fn refresh_patch_errors(c: &mut Core) {
+    let now: Vec<(Id, Option<String>)> = c
+        .project
+        .chain_fx()
+        .filter(|at| at.fx.kind == FxKind::Patcher)
+        .map(|at| (at.fx.id, crate::patch::problem(&c.project, at.fx)))
+        .collect();
+    for id in std::mem::take(&mut c.patch_errors) {
+        c.fx_errors.remove(&id);
+    }
+    for (id, why) in now {
+        if let Some(why) = why {
+            c.fx_errors.insert(id, format!("this Patcher's graph cannot be used: {why}. It passes the sound through until it is repaired"));
+            c.patch_errors.insert(id);
+        }
+    }
+}
+
 /// The mixer's fast path: every insert's, track's and channel's level and pan, and the
 /// effect parameters that changed since they were last sent.
 fn send_mix(c: &mut Core, factory: &dyn PluginFactory) {
     let mut m = mix_state(&c.project);
     m.monitor_track = monitor_of(c);
-    send(c, Cmd::Mix(Box::new(m)));
+    // a dropped level or parameter is sent again by the next sync (`mix_retry`): the cache of
+    // sent parameters moves only for what the audio thread got
+    let mut sent = send(c, Cmd::Mix(Box::new(m)));
     let changed: Vec<(Id, (Option<ParamBlock>, f32))> = c
         .project
         .chain_fx()
@@ -394,8 +433,14 @@ fn send_mix(c: &mut Core, factory: &dyn PluginFactory) {
         .filter(|(id, pb)| c.sent_params.get(id) != Some(pb))
         .collect();
     for (id, (params, mix)) in changed {
-        c.sent_params.insert(id, (params, mix));
-        send(c, Cmd::Params { fx: id, params, mix });
+        if send(c, Cmd::Params { fx: id, params, mix }) {
+            c.sent_params.insert(id, (params, mix));
+        } else {
+            sent = false;
+        }
+    }
+    if !sent {
+        c.mix_retry = true;
     }
 }
 
