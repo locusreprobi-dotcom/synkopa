@@ -679,8 +679,19 @@ export const anyTrackSolo = createRoot(() => createMemo(() => S.project.tracks.s
 export const anyInsertSolo = createRoot(() => createMemo(() => S.project.inserts.some(x => x.id !== 0 && x.solo)));
 /** The inserts heard (mute, and solo along the routing: lib/routing.ts). */
 export const heardInserts = createRoot(() => createMemo(() => audibleInserts(S.project)));
-export function findFx(fxId: Id): { m: Insert; f: Fx } | null {
-  for (const m of S.project.inserts) { const f = m.fx.find(x => x.id === fxId); if (f) return { m, f }; }
+/**
+ * Any effect the project can name by id (crates/engine/src/fx_locate.rs `locate_fx`): a slot of
+ * an insert's chain, or a module inside a Patcher (#679), with `owner` the Patcher's slot. `m` is
+ * the insert whose chain holds the effect (or its Patcher): a `putFx` names it either way.
+ */
+export function findFx(fxId: Id): { m: Insert; f: Fx; owner?: Fx } | null {
+  for (const m of S.project.inserts) {
+    for (const f of m.fx) {
+      if (f.id === fxId) return { m, f };
+      const mod = f.patch?.modules.find(x => x.fx.id === fxId);
+      if (mod) return { m, f: mod.fx, owner: f };
+    }
+  }
   return null;
 }
 export const insertById = (id: Id) => S.project.inserts.find(m => m.id === id);
