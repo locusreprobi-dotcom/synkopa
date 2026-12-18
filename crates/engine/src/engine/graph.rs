@@ -79,7 +79,7 @@ impl Engine {
             c.plugin_gen += 1;
             // by id and kind: an id whose kind changed is a different effect, whose processor
             // must be rebuilt, not carried (the builder only skips ids it holds as live)
-            let now: HashMap<Id, FxKind> = c.project.inserts.iter().flat_map(|m| m.fx.iter().map(|f| (f.id, f.kind))).collect();
+            let now: HashMap<Id, FxKind> = c.project.chain_fx().map(|at| (at.fx.id, at.fx.kind)).collect();
             let stale: Vec<Id> = c.live_fx.iter().filter_map(|(id, k)| (now.get(id) != Some(k)).then_some(*id)).collect();
             for gone in stale {
                 self.factory.release(gone);
@@ -98,12 +98,11 @@ impl Engine {
             c.plugin_lat = hosted;
             c.plugin_side = side;
             c.live_fx = graph.inserts.iter().flat_map(|i| i.fx.iter().map(|s| (s.id, s.kind))).collect();
-            c.sent_params =
-                c.project.inserts.iter().flat_map(|m| m.fx.iter()).map(|f| (f.id, fx_send(f, &c.project, &*self.factory))).collect();
+            c.sent_params = c.project.chain_fx().map(|at| (at.fx.id, fx_send(at.fx, &c.project, &*self.factory))).collect();
             // fresh processors got their maps in `build_graph`; carried ones keep what they had
             let fresh: HashSet<Id> = graph.inserts.iter().flat_map(|i| i.fx.iter()).filter(|s| s.proc.is_some()).map(|s| s.id).collect();
             c.sent_maps.retain(|id, _| now.contains_key(id) && !fresh.contains(id));
-            for f in c.project.inserts.iter().flat_map(|m| m.fx.iter()) {
+            for f in c.project.chain_fx().map(|at| at.fx) {
                 if let (true, Some(m)) = (fresh.contains(&f.id), f.maps.as_ref()) {
                     c.sent_maps.insert(f.id, m.clone());
                 }
@@ -115,10 +114,8 @@ impl Engine {
         if d.mixer || d.params || defer {
             let changed: Vec<(Id, crate::model::WarpMaps)> = c
                 .project
-                .inserts
-                .iter()
-                .flat_map(|m| m.fx.iter())
-                .filter_map(|f| f.maps.as_ref().map(|m| (f.id, m)))
+                .chain_fx()
+                .filter_map(|at| at.fx.maps.as_ref().map(|m| (at.fx.id, m)))
                 .filter(|(id, m)| c.sent_maps.get(id) != Some(*m))
                 .map(|(id, m)| (id, m.clone()))
                 .collect();
@@ -241,7 +238,7 @@ impl Engine {
         }
         let mut any = false;
         for (id, why) in failed {
-            let present = c.project.find_fx(id).is_some() || c.project.channel(id).is_some();
+            let present = c.project.locate_fx(id).is_some() || c.project.channel(id).is_some();
             if present && c.fx_errors.get(&id) != Some(&why) {
                 c.fx_errors.insert(id, why);
                 any = true;
@@ -280,9 +277,8 @@ impl Engine {
         // the slot's parameters (after its guest code faulted)
         let community = project.find_fx(id).is_some_and(|(_, f)| f.kind == FxKind::Community);
         if !community {
-            let fx = project.inserts.iter_mut().flat_map(|m| m.fx.iter_mut()).find(|f| f.id == id);
-            let plugin = match fx {
-                Some(f) => f.plugin.as_mut(),
+            let plugin = match project.fx_slot_mut(id) {
+                Some(at) => at.fx.plugin.as_mut(),
                 None => project.channels.iter_mut().find(|ch| ch.id == id).and_then(|ch| match &mut ch.src {
                     ChannelSrc::Plugin { plugin } => Some(plugin),
                     _ => None,
@@ -393,10 +389,8 @@ fn send_mix(c: &mut Core, factory: &dyn PluginFactory) {
     send(c, Cmd::Mix(Box::new(m)));
     let changed: Vec<(Id, (Option<ParamBlock>, f32))> = c
         .project
-        .inserts
-        .iter()
-        .flat_map(|m| m.fx.iter())
-        .map(|f| (f.id, fx_send(f, &c.project, factory)))
+        .chain_fx()
+        .map(|at| (at.fx.id, fx_send(at.fx, &c.project, factory)))
         .filter(|(id, pb)| c.sent_params.get(id) != Some(pb))
         .collect();
     for (id, (params, mix)) in changed {

@@ -13,6 +13,7 @@ pub mod comp;
 pub mod content;
 pub mod demo;
 pub mod factory;
+pub mod fx_locate;
 pub mod harmonize;
 pub mod melody;
 pub mod midi;

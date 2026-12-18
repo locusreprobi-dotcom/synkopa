@@ -562,9 +562,9 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
             p.inserts.retain(|m| m.id != *id);
             crate::routing::forget(p, *id);
             // effects listening to it as their sidechain go back to their own signal
-            for f in p.inserts.iter_mut().flat_map(|m| m.fx.iter_mut()) {
-                if f.key == Some(*id) {
-                    f.key = None;
+            for at in p.addressable_fx_mut() {
+                if at.fx.key == Some(*id) {
+                    at.fx.key = None;
                 }
             }
             // ...and the mix assistant forgets the pairs it was in
@@ -600,8 +600,10 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
         Op::PutFx { insert_id, fx, index } => {
             validate_fx(fx)?;
             validate_key(p, *insert_id, fx)?;
-            if let Some((m, old)) = p.find_fx(fx.id) {
-                if m.id != *insert_id || old.kind != fx.kind {
+            // an id already in the project, wherever it is, is this effect: never a second one
+            if let Some(at) = p.locate_fx(fx.id) {
+                let old = at.fx;
+                if at.insert.id != *insert_id || at.owner.is_some() || old.kind != fx.kind {
                     return Err(OpError::Invalid(format!("effect {} cannot change insert or type; remove and add it", fx.id)));
                 }
                 let plugin_changed =
@@ -617,9 +619,7 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
                 let bypass_changed = old.bypass != fx.bypass
                     || old.key != fx.key
                     || crate::catalog::latency(old, 48000.0) != crate::catalog::latency(fx, 48000.0);
-                let m = p.inserts.iter_mut().find(|m| m.id == *insert_id).unwrap();
-                let slot = m.fx.iter_mut().find(|f| f.id == fx.id).unwrap();
-                *slot = fx.clone();
+                *p.fx_slot_mut(fx.id).unwrap().fx = fx.clone();
                 d.params = true;
                 d.mixer |= bypass_changed;
             } else {
@@ -643,12 +643,9 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
             d.mixer = true;
         }
         Op::MoveFx { fx_id, to } => {
-            let m = p
-                .inserts
-                .iter_mut()
-                .find(|m| m.fx.iter().any(|f| f.id == *fx_id))
-                .ok_or(OpError::Missing { what: "effect", id: *fx_id })?;
-            let from = m.fx.iter().position(|f| f.id == *fx_id).unwrap();
+            let (insert, from) =
+                p.fx_slot(*fx_id).map(|at| (at.insert.id, at.slot)).ok_or(OpError::Missing { what: "effect", id: *fx_id })?;
+            let m = p.inserts.iter_mut().find(|m| m.id == insert).unwrap();
             let f = m.fx.remove(from);
             let to = (*to).min(m.fx.len());
             m.fx.insert(to, f);

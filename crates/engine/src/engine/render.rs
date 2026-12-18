@@ -744,7 +744,7 @@ impl LevelTap {
 /// most [`DECAY_HOLD_MAX_DELAYS`] of them: an echo that only comes after more fully wet delays
 /// in a row than that is not waited for (each delay's own dry or feedback path is heard sooner).
 pub fn decay_hold_s(p: &Project) -> f64 {
-    let delays = p.inserts.iter().flat_map(|m| m.fx.iter()).filter(|f| f.kind == crate::model::FxKind::Delay).count();
+    let delays = p.addressable_fx().filter(|at| at.fx.kind == crate::model::FxKind::Delay).count();
     delays.clamp(1, DECAY_HOLD_MAX_DELAYS) as f64 * f64::from(crate::dsp::delay::MAX_DELAY_S) + 0.5
 }
 

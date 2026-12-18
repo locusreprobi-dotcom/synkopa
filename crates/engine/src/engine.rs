@@ -1287,7 +1287,7 @@ impl Engine {
 
     /// [`PluginFactory::vet`] for every hosted plugin of `p` (outside the lock).
     fn vet_project(&self, p: &Project) {
-        let fx = p.inserts.iter().flat_map(|m| m.fx.iter()).filter_map(|f| f.plugin.as_ref().map(|p| (f.id, p, false)));
+        let fx = p.chain_fx().filter_map(|at| at.fx.plugin.as_ref().map(|p| (at.fx.id, p, false)));
         let inst = p.channels.iter().filter_map(|c| c.plugin().map(|p| (c.id, p, true)));
         let all: Vec<(Id, &PluginRef, bool)> = fx.chain(inst).collect();
         if !all.is_empty() {
@@ -2364,15 +2364,8 @@ impl Engine {
             let analysis = if c.watch.is_empty() {
                 None
             } else {
-                let detail: Vec<crate::analysis::Detail> = c
-                    .watch
-                    .iter()
-                    .map(|id| {
-                        crate::analysis::Detail::of(
-                            c.project.inserts.iter().flat_map(|m| m.fx.iter()).find(|f| f.id == *id).map(|f| f.kind),
-                        )
-                    })
-                    .collect();
+                let detail: Vec<crate::analysis::Detail> =
+                    c.watch.iter().map(|id| crate::analysis::Detail::of(c.project.fx_slot(*id).map(|at| at.fx.kind))).collect();
                 Some(w.analyzer.analyze(&c_watch(&c.watch), &detail, &shared))
             };
             let w = c.wires.as_mut().unwrap();

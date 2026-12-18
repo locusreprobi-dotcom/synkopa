@@ -3387,10 +3387,6 @@ impl Project {
         self.inserts.iter().find(|m| m.id == id)
     }
 
-    pub fn find_fx(&self, fx_id: Id) -> Option<(&Insert, &Fx)> {
-        self.inserts.iter().find_map(|m| m.fx.iter().find(|f| f.id == fx_id).map(|f| (m, f)))
-    }
-
     /// A track plays: not muted, and when any track is soloed only the soloed ones do —
     /// the mixer's solo rule, which the graph, renders and analysis must agree on.
     pub fn track_audible(&self, t: &Track) -> bool {

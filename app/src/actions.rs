@@ -1209,7 +1209,7 @@ pub fn plugin_isolation(app: &dyn Host, who: PluginWho, isolated: Option<bool>) 
     app.ensure_live_plugins();
     let same = |p: &PluginRef| plugins.same_plugin(p, &plugin);
     let project = app.engine().project();
-    let fx = project.inserts.iter().flat_map(|m| &m.fx).filter(|f| f.plugin.as_ref().is_some_and(same)).map(|f| f.id);
+    let fx = project.chain_fx().filter(|at| at.fx.plugin.as_ref().is_some_and(same)).map(|at| at.fx.id);
     let channels = project.channels.iter().filter(|c| c.plugin().is_some_and(same)).map(|c| c.id);
     for id in fx.chain(channels).collect::<Vec<_>>() {
         // the choice is in effect either way: a slot whose new instance does not start shows
