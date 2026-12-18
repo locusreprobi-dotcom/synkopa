@@ -3180,6 +3180,7 @@ export class MockBackend implements Backend {
     const n = this.chainName(name), m = this.p.inserts.find(x => x.id === insert);
     if (!m) throw new Error(`no insert ${insert}`);
     if (!m.fx.length) throw new Error(`${m.name.trim() || 'the insert'} has no effects to save`);
+    if (m.fx.some(f => f.type === 'patcher')) throw new Error('an FX chain preset holds effects in a row: a chain with a Patcher cannot be saved or loaded as one yet');
     if (this.chains.has(n.toLowerCase()) && !overwrite) throw new Error(`${ERR_EXISTS} a preset called ${n} already exists`);
     this.chains.set(n.toLowerCase(), { name: n, fx: m.fx.map(f => ({ ...structuredClone(f), id: 0 })) });
     return { name: n, effects: m.fx.length };

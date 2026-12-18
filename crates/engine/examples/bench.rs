@@ -62,7 +62,7 @@ fn cable(id: Id, from: PatchEnd, to: PatchEnd) -> Cable {
 
 /// Four rows of eight modules. Each module feeds four in the next row; the input also feeds the
 /// third row and the second row also reaches the output, so the branches differ in latency.
-fn big_patch(bpm: f32) -> Patch {
+fn big_patch(bpm: f64) -> Patch {
     let kinds = [FxKind::Eq, FxKind::Comp, FxKind::Sat, FxKind::Limit, FxKind::Eq, FxKind::Delay, FxKind::Comp, FxKind::Sat];
     let at = |row: u64, col: u64| PATCHER + 1 + row * 8 + col;
     let mut modules = Vec::new();
@@ -70,7 +70,7 @@ fn big_patch(bpm: f32) -> Patch {
         for col in 0..8 {
             let mut fx = new_fx(at(row, col), kinds[col as usize], bpm);
             if kinds[col as usize] == FxKind::Limit {
-                fx.params.insert("look".into(), 2.0 + row as f32);
+                fx.params.insert("look".into(), 2.0 + row as f64);
             }
             modules.push(PatchModule { fx, label: String::new(), x: col as f32, y: row as f32 });
         }
@@ -100,42 +100,43 @@ fn big_patch(bpm: f32) -> Patch {
 }
 
 /// Plays 20 s of the project at 48 kHz / 128 frames, calling `edit` every half second between
-/// blocks, and prints the callback's average and worst load.
+/// blocks, and prints the callback's average, 99.9th-percentile and worst load, and how many
+/// blocks missed the period. On a shared machine the worst block is mostly the scheduler's.
 fn report(what: &str, e: &Engine, mut edit: impl FnMut(&Engine)) {
     let block = 128;
     let mut rt = e.create_rt(48000.0, block);
     e.play(0.0);
     let (mut l, mut r) = (vec![0f32; block], vec![0f32; block]);
     let blocks = 48000 * 20 / block;
-    let (mut worst, mut total) = (0f64, 0f64);
+    let mut times = Vec::with_capacity(blocks);
     for b in 0..blocks {
         if b > 0 && b % (24000 / block) == 0 {
             edit(e);
         }
         let t = Instant::now();
         rt.process(&mut l, &mut r, None);
-        let dt = t.elapsed().as_secs_f64();
-        worst = worst.max(dt);
-        total += dt;
+        times.push(t.elapsed().as_secs_f64());
     }
     let _ = e.stop();
     let period = block as f64 / 48000.0;
+    let total: f64 = times.iter().sum();
+    let late = times.iter().filter(|t| **t > period).count();
+    times.sort_by(f64::total_cmp);
+    let p999 = times[blocks * 999 / 1000];
+    let worst = times[blocks - 1];
+    let ms = |t: f64| format!("{:.3} ms ({:.1} %)", t * 1000.0, t / period * 100.0);
     println!(
-        "{what}: 20 s of audio in {:.3} s → average block {:.3} ms ({:.1} %), worst block {:.3} ms ({:.1} %) of the {:.2} ms period",
-        total,
-        total / blocks as f64 * 1000.0,
-        total / 20.0 * 100.0,
-        worst * 1000.0,
-        worst / period * 100.0,
+        "{what}: average {}, 99.9th percentile {}, worst {} of the {:.2} ms period; {late} of {blocks} blocks late",
+        ms(total / blocks as f64),
+        ms(p999),
+        ms(worst),
         period * 1000.0
     );
 }
 
 fn busy_clips() -> Vec<Clip> {
-    let p = Project::sketch();
-    // put a clip on every lane so all eight are busy
+    // a clip on every lane so all eight are busy
     let pats = [1u64, 2, 3];
-    let _ = p;
     (0..8u32)
         .map(|t| Clip {
             warp: Vec::new(),
