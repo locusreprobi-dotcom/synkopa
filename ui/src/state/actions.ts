@@ -1423,8 +1423,12 @@ export function applyKeyToTune(root: number, minor: boolean, targetFxId?: Id | '
  * to be seen whole (Fit song, the overview), never below BW_FLOOR.
  */
 export const BW_MIN = 4, BW_MAX = 1024, BW_FLOOR = 0.05;
-/** Ctrl+= / Ctrl+−: a step never pulls a view zoomed out past BW_MIN back in. */
-export function zoomAt(f: number) { setU('bw', clamp(U.bw * f, Math.min(BW_MIN, U.bw), BW_MAX)); }
+/** As far out as the Playlist zooms now (it sets this while it is shown: lower for a long song). */
+let bwFloor: () => number = () => BW_MIN;
+export function setZoomFloor(f: (() => number) | null) { bwFloor = f ?? (() => BW_MIN); }
+/** Ctrl+= / Ctrl+− and the View menu: as far out as the Playlist's own steps go (a long song
+ *  below BW_MIN); a step out never pulls a view that is further out back in. */
+export function zoomAt(f: number) { setU('bw', clamp(U.bw * f, Math.min(bwFloor(), U.bw), BW_MAX)); }
 export function setSnap(v: number) {
   setU('snap', v);
   say(v < 0 ? t('d.act.snapauto', { name: snapName(snapRes(-1, U.bw)) }) : t('d.act.snap', { name: snapName(v) }));

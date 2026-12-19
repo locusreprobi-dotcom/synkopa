@@ -800,6 +800,9 @@ export function Playlist(props: { windowed?: boolean } = {}) {
     },
   };
   onCleanup(() => { zoomImpl = null; });
+  // Ctrl+− (A.zoomAt) zooms out as far as this Playlist's own steps
+  A.setZoomFloor(() => bwMin());
+  onCleanup(() => A.setZoomFloor(null));
   const [zbox, setZbox] = createSignal<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
   /**
    * Ctrl + right-drag: a box over whole lanes (its top and bottom lock to lane boundaries, FL);

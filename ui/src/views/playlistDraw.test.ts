@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
 import type { Channel, Clip, Pattern, Project } from '../api/types';
-import { barLineStep, gridLookups, patternPreview, refreshLookupPattern, trackClipsOf } from './playlistDraw';
+import { compiledSig } from '../lib/signatures';
+import { rulerBarStep } from '../ui/timeRuler';
+import { barLinesDrawn, barLineStep, gridLookups, patternPreview, refreshLookupPattern, trackClipsOf } from './playlistDraw';
 
 function makeProject(clips: Clip[], patterns: Pattern[], trackCount = 3): Project {
   const tracks = Array.from({ length: trackCount }, (_, i) => ({
@@ -111,5 +113,31 @@ describe('bar lines zoomed far out (#696)', () => {
     expect(barLineStep(3)).toBe(2);
     expect(barLineStep(0.4)).toBe(16);
     expect(barLineStep(0)).toBe(4096);
+  });
+});
+
+describe('bar lines and ruler numbers zoomed far out: review fixes (#696)', () => {
+  const map = compiledSig([{ beat: 0, num: 4, den: 4 }, { beat: 100, num: 3, den: 4 }]);
+  it('a repaint of part of the grid draws exactly the lines a full paint draws there', () => {
+    const full = barLinesDrawn(map, 0.5, 0, 400).filter(b => b < 80); // the span's end is not in it
+    expect(barLinesDrawn(map, 0.5, 0, 80)).toEqual(full);
+    // a span from the middle of a bar starts at that bar's line; inside it, the same lines
+    const all = barLinesDrawn(map, 0.5, 0, 400), part = barLinesDrawn(map, 0.5, 90, 200);
+    for (const b of part) expect(all).toContain(b);
+    expect(part.filter(b => b >= 90)).toEqual(all.filter(b => b >= 90 && b < 200));
+  });
+  it('draws every bar line at 4 px a beat and above, in any meter', () => {
+    const sixteenth = compiledSig([{ beat: 0, num: 1, den: 16 }]);
+    expect(barLinesDrawn(sixteenth, 4, 0, 4)).toEqual([0, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.25, 2.5, 2.75, 3, 3.25, 3.5, 3.75]);
+    expect(barLinesDrawn(map, 4, 0, 40).length).toBe(10);
+    // below it the lines stay at least 4 px apart
+    const far = barLinesDrawn(map, 0.1, 0, 1000);
+    for (let i = 1; i < far.length; i++) expect((far[i] - far[i - 1]) * 0.1).toBeGreaterThanOrEqual(4 - 1e-9);
+  });
+  it('numbers bars 40 px apart or more however far out, and as before at 4 px a beat and above', () => {
+    expect(rulerBarStep(16, 4)).toBe(4); // 4/4 at 4 px a beat: unchanged
+    expect(rulerBarStep(1, 4)).toBe(32); // a 1/16 bar at 4 px a beat: unchanged
+    for (const bw of [3, 1, 0.3, 0.06]) expect(rulerBarStep(4 * bw, bw) * 4 * bw).toBeGreaterThanOrEqual(40);
+    expect(rulerBarStep(0.24, 0.06)).toBe(256);
   });
 });

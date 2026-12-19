@@ -79,6 +79,13 @@ test('Playlist: Fit song and the overview show a long song whole (#696)', async 
   await app.keyboard.press('Shift+Digit4');
   await expect.poll(bwNow).toBeCloseTo(fit, 2);
 
+  // Ctrl+= then Ctrl+− (the View menu's zoom) comes back out below 4 px a beat
+  await app.keyboard.press('Control+Equal');
+  await expect.poll(bwNow).toBeCloseTo(fit * 1.25, 2);
+  await app.keyboard.press('Control+Minus');
+  await expect.poll(bwNow).toBeCloseTo(fit, 2);
+  expect(fit).toBeLessThan(4);
+
   // zoom in, then zoom the overview all the way out: it reaches the whole song too
   await zoomIn(app, bar);
   await expect.poll(bwNow).toBeGreaterThan(fit * 1.5);

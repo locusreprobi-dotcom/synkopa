@@ -178,6 +178,18 @@ export function barLineStep(barPx: number): number {
   while (barPx * n < 4 && n < 4096) n *= 2;
   return n;
 }
+/**
+ * The beats of the bar lines drawn in [b0, b1] at `bw` px a beat: every bar at 4 px a beat and
+ * above (any meter), thinned below that by each bar's own meter, never by the span painted, so
+ * a repaint of part of the grid draws exactly the lines a full paint draws there.
+ */
+export function barLinesDrawn(map: readonly SigPoint[], bw: number, b0: number, b1: number): number[] {
+  const out: number[] = [];
+  for (const { beat, bar } of barLines(map, b0, b1)) {
+    if (bw >= 4 || bar % barLineStep(bw * barBeatsAt(map, beat)) === 0) out.push(beat);
+  }
+  return out;
+}
 
 export function drawGrid(g: CanvasRenderingContext2D, v: View, p: Project, rec: null | { track: number; clipStart: number; seconds: number; peaks: Float32Array; nPeaks: number; pass?: number }, lookups = gridLookups(p)) {
   const { offX, offY, W, H, bw, tops } = v;
@@ -224,10 +236,9 @@ export function drawGrid(g: CanvasRenderingContext2D, v: View, p: Project, rec: 
     for (let b = b0; b <= b1; b++) if (!isBarStart(map, b)) g.rect(Math.round(b * bw), y0, 1, gridH);
     g.fill();
   }
-  const barEvery = barLineStep(bw * barBeatsAt(map, (b0 + b1) / 2));
   g.fillStyle = T.gridBar;
   g.beginPath();
-  for (const { beat, bar } of barLines(map, b0, b1)) if (bar % barEvery === 0) g.rect(Math.round(beat * bw), y0, 1, gridH);
+  for (const beat of barLinesDrawn(map, bw, b0, b1)) g.rect(Math.round(beat * bw), y0, 1, gridH);
   g.fill();
   // (the loop range is shaded on the playlist's overlay canvas: moving it repaints no clip)
   // clips — iterate only visible tracks via per-track index, preserving z-order within each track

@@ -28,6 +28,15 @@ const SIG_FONT = '600 10px "Geist Mono Variable", "Geist Mono", monospace';
  * (bar 1); `loop` is the green band, `start` the start marker (none: not drawn). `sigs` is
  * the stored signature list — the boundaries follow the map it compiles to.
  */
+/** Every how many bars the ruler numbers a bar, for bars `barW` px wide at `bw` px a beat.
+ *  Zoomed out past 4 px a beat (a long song fitted whole) it keeps doubling past every 32nd
+ *  bar until the numbers are 40 px apart; at 4 px a beat and above it is what it always was. */
+export function rulerBarStep(barW: number, bw: number): number {
+  let n = barW < 4 ? 32 : barW < 9 ? 16 : barW < 16 ? 8 : barW < 36 ? 4 : barW < 64 ? 2 : 1;
+  while (bw < 4 && barW * n < 40 && n < 1 << 20) n *= 2;
+  return n;
+}
+
 export function drawRuler(g: CanvasRenderingContext2D, offX: number, W: number, bw: number, loop: BeatRange | null | undefined, start: number | null, H = RULER_H, sigs?: readonly SigPoint[]) {
   g.fillStyle = T.rulerBg; g.fillRect(0, 0, W, H);
   if (!(bw > 0)) return;
@@ -59,7 +68,7 @@ export function drawRuler(g: CanvasRenderingContext2D, offX: number, W: number, 
   }
   // one line per bar line of the map, decimated at zooms too dense to number every bar
   const barW = bw * barBeatsAt(sigs ?? [], (x0 + x1) / (2 * bw));
-  const barStep = barW < 4 ? 32 : barW < 9 ? 16 : barW < 16 ? 8 : barW < 36 ? 4 : barW < 64 ? 2 : 1;
+  const barStep = rulerBarStep(barW, bw);
   g.font = BAR_FONT;
   for (const { beat, bar } of barLines(sigs ?? [], x0 / bw, x1 / bw + 1 / bw)) {
     if (bar % barStep) continue;
