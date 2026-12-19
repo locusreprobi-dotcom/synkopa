@@ -319,6 +319,12 @@ impl PatcherRt {
                 std::mem::swap(&mut s.dly_r, &mut os.dly_r);
                 s.dly_w = os.dly_w;
             }
+            // the carried processor still has the old settings: the rebuild may have come from
+            // new ones (a look-ahead the plan already compensates), so apply them as the outer
+            // swap does
+            if let (Some(p), Some(pb)) = (s.proc.as_mut(), s.params.as_ref()) {
+                p.set_params(pb);
+            }
         }
         for c in self.cables.iter_mut() {
             let Some(oc) = o.cables.iter_mut().find(|x| x.id == c.id && x.ends == c.ends) else { continue };
@@ -722,9 +728,13 @@ mod tests {
         }
     }
 
+    /// Multiplies by its gain; its parameters set the gain (`values[0]`).
     struct Gain(f32, Option<usize>);
     impl Processor for Gain {
         fn prepare(&mut self, _: f32, _: usize) {}
+        fn set_params(&mut self, p: &crate::processor::ParamBlock) {
+            self.0 = p.values[0];
+        }
         fn process(&mut self, l: &mut [f32], r: &mut [f32], _: &ProcessCtx) {
             l.iter_mut().chain(r.iter_mut()).for_each(|x| *x *= self.0);
         }
@@ -882,6 +892,23 @@ mod tests {
         assert!((out[0] - 1.0).abs() < 0.01, "A at first, the new cable near silent: {}", out[0]);
         assert!(out.windows(2).all(|w| (w[1] - w[0]).abs() <= 1.0 / fade as f32 + 1e-6), "a glide, no step");
         assert!((out[out.len() - 1] - 2.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_carried_module_takes_the_new_settings_of_the_rebuild() {
+        // From → A (×0.5) → To, rebuilt because A's settings changed (×0.25): the running
+        // processor is carried, and it must play the new settings, not the old
+        let g = Patch { modules: vec![module(1)], cables: vec![cable(10, PatchEnd::Input, m(1)), cable(11, m(1), PatchEnd::Output)] };
+        let mut p0 = build(&g, HashMap::from([(1, (Box::new(Gain(0.5, Some(0))) as Box<dyn Processor>, 0))]));
+        let _ = run(&mut p0, &vec![1.0; BLOCK]);
+        let mut p1 = build_with(&g, HashMap::from([(1, (Some(Box::new(Gain(1.0, Some(0))) as Box<dyn Processor>), 0))]));
+        let mut pb = crate::processor::ParamBlock::default();
+        pb.values[0] = 0.25;
+        p1.mods[0].slot.params = Some(pb);
+        let _ = p1.adopt(Box::new(p0));
+        assert!(!p1.handing_off(), "same wiring: taken over at once");
+        let out = run(&mut p1, &vec![1.0; BLOCK]);
+        assert!(out.iter().all(|&x| x == 0.25), "the carried processor plays the new settings: {}", out[0]);
     }
 
     #[test]

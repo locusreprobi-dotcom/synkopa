@@ -472,8 +472,12 @@ function applyInPlace(p: Project, op: OtherOp, raw: Project = p) {
     }
     case 'putFx': {
       for (const m of p.inserts) {
-        const f = m.fx.find(x => x.id === op.fx.id);
-        if (f) { assignFx(f, op.fx); return; }
+        for (const f of m.fx) {
+          if (f.id === op.fx.id) { assignFx(f, op.fx); return; }
+          // an effect inside a Patcher (#679) is edited where it is, never added as a slot
+          const mod = f.patch?.modules.find(x => x.fx.id === op.fx.id);
+          if (mod) { assignFx(mod.fx, op.fx); return; }
+        }
       }
       const m = p.inserts.find(x => x.id === op.insertId); if (!m) return;
       m.fx.splice(Math.min(op.index ?? m.fx.length, m.fx.length), 0, clone(op.fx));

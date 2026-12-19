@@ -290,6 +290,15 @@ fn a_hosted_plugin_module_is_vetted_passed_through_when_missing_and_its_state_ke
     let saved = e.project_with_plugin_states();
     assert!(st(&saved, PATCHER + 1).is_some_and(|s| s.starts_with(&format!("state-{}-", PATCHER + 1))), "{:?}", st(&saved, PATCHER + 1));
 
+    // unplugged, it is heard nowhere and has no instance: its live state is kept first, so
+    // wiring it in again brings back the sound it had, not the one last saved
+    assert_eq!(st(&e.project(), PATCHER + 1).as_deref(), Some("saved"));
+    edit(vec![PatchChange::Disconnect { id: PATCHER + 3 }]);
+    let kept = st(&e.project(), PATCHER + 1).unwrap();
+    assert!(kept.starts_with(&format!("state-{}-", PATCHER + 1)), "the live state is kept at the unplug: {kept}");
+    edit(vec![PatchChange::Connect { cable: cable(PATCHER + 3, m(PATCHER + 1), PatchEnd::Output) }]);
+    assert_eq!(st(&e.project(), PATCHER + 1), Some(kept), "wired in again from the state it had");
+
     // a duplicate starts from the live state, and undoing a removal brings the live state back
     edit(vec![PatchChange::Duplicate { id: PATCHER + 1, new_id: PATCHER + 20, x: None, y: None }]);
     let copy = st(&e.project(), PATCHER + 20).unwrap();

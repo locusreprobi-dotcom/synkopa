@@ -1346,13 +1346,21 @@ impl Engine {
         // snapshots just the (small) track list, to carry heights into the history below.
         let track_before =
             if !ops.is_empty() && ops.iter().all(|op| matches!(op, Op::PutTrack { .. })) { Some(c.project.tracks.clone()) } else { None };
-        // a hosted effect a Patcher edit removes, replaces or copies (#679): its running state
-        // goes into the project first, so undo brings it back and the copy starts from it
+        // a hosted effect a Patcher edit removes, replaces, copies or unplugs (#679): its running
+        // state goes into the project first, so undo brings it back, the copy starts from it, and
+        // a module taken off every path (no instance while it is heard nowhere) comes back with
+        // the sound it had when it is wired in again
         let takes_module = |ch: &crate::patch::PatchChange| {
             use crate::patch::PatchChange::*;
-            matches!(ch, Remove { .. } | Replace { .. } | Duplicate { .. })
+            matches!(ch, Remove { .. } | Replace { .. } | Duplicate { .. } | Disconnect { .. })
         };
-        if ops.iter().any(|op| matches!(op, Op::EditPatch { changes, .. } if changes.iter().any(takes_module))) {
+        let hosts = |id: Id| {
+            c.project.fx_slot(id).and_then(|at| at.fx.patch.as_ref()).is_some_and(|g| g.modules.iter().any(|m| m.fx.plugin.is_some()))
+        };
+        if ops
+            .iter()
+            .any(|op| matches!(op, Op::EditPatch { patcher_id, changes } if changes.iter().any(takes_module) && hosts(*patcher_id)))
+        {
             self.snapshot_plugin_states(&mut c.project);
         }
         let before = if in_gesture { None } else { Some(c.project.clone()) };

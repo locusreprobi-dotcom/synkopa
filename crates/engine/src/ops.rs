@@ -581,10 +581,7 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
             if p.insert(*id).is_none() {
                 return Err(OpError::Missing { what: "insert", id: *id });
             }
-            let inner: HashSet<Id> =
-                p.inserts.iter().filter(|m| m.id == *id).flat_map(|m| m.fx.iter().flat_map(crate::patch::module_ids)).collect();
             p.inserts.retain(|m| m.id != *id);
-            crate::patch::drop_fx_targets(p, &inner);
             crate::routing::forget(p, *id);
             // effects listening to it as their sidechain go back to their own signal
             p.for_each_addressable_mut(|at| {
@@ -686,7 +683,6 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
         }
         Op::RemoveFx { fx_id } => {
             refuse_inner(p, *fx_id, "remove")?;
-            let inner: HashSet<Id> = p.chain_fx().filter(|at| at.fx.id == *fx_id).flat_map(|at| crate::patch::module_ids(at.fx)).collect();
             let mut found = false;
             for m in &mut p.inserts {
                 let n = m.fx.len();
@@ -696,7 +692,6 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
             if !found {
                 return Err(OpError::Missing { what: "effect", id: *fx_id });
             }
-            crate::patch::drop_fx_targets(p, &inner);
             d.mixer = true;
         }
         Op::MoveFx { fx_id, to } => {
@@ -1824,8 +1819,16 @@ fn drop_plugin_inst_targets(p: &mut Project, chan: Id) {
 pub fn apply_all(p: &mut Project, ops: &[Op]) -> Result<Dirty, OpError> {
     let mut work = p.clone();
     let mut d = Dirty::default();
+    let inner = crate::patch::inner_ids(p);
     for op in ops {
         d.merge(apply(&mut work, op)?);
+    }
+    // what addressed an effect inside a Patcher goes with it, once the batch is done: moving a
+    // Patcher to another insert (removeFx, then putFx with the same ids) keeps its modules, and
+    // their automation and MIDI bindings with them
+    if !inner.is_empty() {
+        let now = crate::patch::inner_ids(&work);
+        crate::patch::drop_fx_targets(&mut work, &inner.difference(&now).copied().collect());
     }
     normalize_groups(&mut work);
     if thaw_played(&mut work) {

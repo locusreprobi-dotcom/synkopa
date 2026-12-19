@@ -157,6 +157,20 @@ export function createPatcher(p: Project, fx: Fx, outside: Set<Id>, validateFx: 
   return out;
 }
 
+/** A copy of `fx` under new ids, from `alloc`: the effect's own and, for a Patcher, every module's
+ *  and cable's (cable ends follow their modules), so the copy can sit beside the original. */
+export function copyWithNewIds(fx: Fx, alloc: () => Id): Fx {
+  const out = copy(fx);
+  out.id = alloc();
+  if (out.patch) {
+    const map = new Map<Id, Id>();
+    for (const m of out.patch.modules) { const id = alloc(); map.set(m.fx.id, id); m.fx.id = id; }
+    const end = (e: PatchEnd): PatchEnd => e.kind === 'module' ? { kind: 'module', id: map.get(e.id) ?? e.id } : e;
+    for (const c of out.patch.cables) { c.id = alloc(); c.from = end(c.from); c.to = end(c.to); }
+  }
+  return out;
+}
+
 /** Leaves out a graph's hosted plugins and their cables (an embedded insert brings none). */
 export function dropHosted(g: Patch): void {
   const gone = new Set(g.modules.filter(m => m.fx.type === 'plugin').map(m => m.fx.id));
@@ -204,7 +218,6 @@ export function editPatch(p: Project, patcherId: Id, changes: PatchChange[], val
   for (const id of idsOf(owner.fx)) before.add(id);
   const g: Patch = owner.fx.patch ? copy(owner.fx.patch) : { modules: [], cables: [] };
   const fresh: Id[] = [];
-  const dropped = new Set<Id>();
   for (const ch of changes) {
     switch (ch.change) {
       case 'add': fresh.push(ch.module.fx.id); g.modules.push(normalizeModule(ch.module)); break;
@@ -213,7 +226,6 @@ export function editPatch(p: Project, patcherId: Id, changes: PatchChange[], val
         if (i < 0) throw new PatchError(`no module with id ${ch.id}`);
         g.modules.splice(i, 1);
         g.cables = g.cables.filter(c => moduleOf(c.from) !== ch.id && moduleOf(c.to) !== ch.id);
-        dropped.add(ch.id);
         break;
       }
       case 'replace': {
@@ -227,7 +239,6 @@ export function editPatch(p: Project, patcherId: Id, changes: PatchChange[], val
           if (sameEnd(c.to, old)) c.to = { ...now };
         }
         fresh.push(ch.fx.id);
-        dropped.add(ch.id);
         break;
       }
       case 'duplicate': {
@@ -257,7 +268,6 @@ export function editPatch(p: Project, patcherId: Id, changes: PatchChange[], val
   if (taken != null) throw new PatchError(`id ${taken} is already used in the project`);
   validatePatch(patcherId, g, idsOutside(p, patcherId), validateFx);
   owner.insert.fx[owner.slot] = { ...owner.fx, patch: g };
-  dropFxTargets(p, dropped);
   const ids = [...g.modules.map(m => m.fx.id), ...g.cables.map(c => c.id)];
   if (ids.length) p.nextId = Math.max(p.nextId, Math.max(...ids) + 1);
 }

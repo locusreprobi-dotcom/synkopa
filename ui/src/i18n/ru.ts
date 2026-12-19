@@ -2908,6 +2908,7 @@ export const ru: Record<keyof typeof en, string> = {
   "c.patch.chainRefused": "Цепочку с патчером пока нельзя сохранить в файл .wavechain",
   "c.fx.hint.patcher": "Разделите звук, пустите эффекты параллельно и смешайте обратно. Ветви выравниваются автоматически.",
   "c.picker.notebookDesc": "Текст песни: одна строка = один такт (F8)",
+  "c.picker.replace": "заменить",
   "c.picker.pluginPresets": "Пресеты плагина находятся в его собственном окне.",
   "c.picker.scanning": "Поиск плагинов…",
   "c.picker.search": "Поиск эффектов, пресетов и плагинов",

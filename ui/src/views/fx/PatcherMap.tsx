@@ -7,18 +7,19 @@
 // box, L lays a cable from the selected box (Tab picks the end, Enter lays it), Enter opens,
 // M mutes, Delete removes.
 import { createMemo, createSignal, For, Show } from 'solid-js';
-import type { Cable, Fx, Id, PatchChange, PatchEnd, PatchModule, Project } from '../../api/types';
+import { watch } from '../../lib/reactive';
+import type { Cable, Fx, Id, Patch, PatchChange, PatchEnd, PatchModule, Project } from '../../api/types';
 import { clamp } from '../../lib/format';
 import { t, tName } from '../../lib/i18n';
-import { newFx } from '../../lib/presets';
 import { editPatch, PatchError } from '../../lib/patch';
 import { validateFx } from '../../lib/applyOps';
 import * as A from '../../state/actions';
 import { commit } from '../../state/edit';
-import { allocId, plain, S } from '../../state/store';
-import { openMenu, openRename, say, type MenuItem } from '../../state/ui';
+import { allocId, findFx, plain, S } from '../../state/store';
+import { openMenu, openRename, say, type PickInto } from '../../state/ui';
 import { track } from '../../ui/drag';
-import { FX_ORDER, FXMETA } from '../../ui/icons';
+import { FXMETA } from '../../ui/icons';
+import { openFxPicker } from '../FxPicker';
 
 /** A box's size and the map's height, in map units (CSS pixels at 100 %). */
 export const BOX_W = 132, BOX_H = 46, MAP_H = 340;
@@ -51,6 +52,52 @@ export function placeBox(modules: readonly PatchModule[], width: number, beside?
     if (y > MAP_H - BOX_H - 8) { y = 8; x = clamp(x + STEP_X / 2, lo, hi); }
   }
   return { x: Math.round(x), y: Math.round(clamp(y, 8, MAP_H - BOX_H - 8)) };
+}
+
+/** The box the map selects next: one the effect picker has just put in (its id). */
+const [justPut, setJustPut] = createSignal<Id | null>(null);
+
+/** Where a cable leaves a box (or From Synkopa) and where it enters one (or To Synkopa), on a
+ *  map `width` wide. */
+function ports(g: Patch, width: number) {
+  const at = (id: Id) => g.modules.find(m => m.fx.id === id);
+  return {
+    out: (e: PatchEnd) => e.kind === 'input' ? { x: END_W, y: MAP_H / 2 } : e.kind === 'module' && at(e.id) ? { x: at(e.id)!.x + BOX_W, y: at(e.id)!.y + BOX_H / 2 } : null,
+    in: (e: PatchEnd) => e.kind === 'output' ? { x: width - END_W, y: MAP_H / 2 } : e.kind === 'module' && at(e.id) ? { x: at(e.id)!.x, y: at(e.id)!.y + BOX_H / 2 } : null,
+  };
+}
+
+/** Puts `fx`, picked in the effect picker, inside the Patcher `into` names: beside a box, on a
+ *  cable (its source → the effect → its end) or in place of a module. One checked `editPatch`,
+ *  one undo step; a refusal is said and changes nothing. */
+export function putIntoPatcher(into: PickInto, fx: Fx): boolean {
+  const g = findFx(into.patcher)?.f.patch; if (!g) return false;
+  let changes: PatchChange[], label: string;
+  if (into.replace != null) {
+    A.closePlug(into.replace);
+    changes = [{ change: 'replace', id: into.replace, fx }];
+    label = t('c.patch.undo.replace');
+  } else {
+    const beside = into.beside != null ? g.modules.find(m => m.fx.id === into.beside) : undefined;
+    const at = placeBox(g.modules, into.width, beside);
+    changes = [{ change: 'add', module: { fx, label: '', x: at.x, y: at.y } }];
+    const c = into.cable != null ? g.cables.find(x => x.id === into.cable) : undefined;
+    const pt = ports(g, into.width), a = c && pt.out(c.from), b = c && pt.in(c.to);
+    if (c && a && b) {
+      const mid = { x: Math.round((a.x + b.x) / 2 - BOX_W / 2), y: Math.round((a.y + b.y) / 2 - BOX_H / 2) };
+      changes[0] = { change: 'add', module: { fx, label: '', x: clamp(mid.x, END_W + 8, into.width - END_W - 8 - BOX_W), y: clamp(mid.y, 4, MAP_H - BOX_H - 4) } };
+      changes.push({ change: 'disconnect', id: c.id },
+        { change: 'connect', cable: { id: allocId(), from: c.from, to: { kind: 'module', id: fx.id }, gain: 1, mute: false } },
+        { change: 'connect', cable: { id: allocId(), from: { kind: 'module', id: fx.id }, to: c.to, gain: c.gain ?? 1, mute: !!c.mute } });
+    }
+    label = t('c.patch.undo.add');
+  }
+  const why = dryRun(into.patcher, changes);
+  if (why) { say(t('c.patch.refused', { why })); return false; }
+  void commit([{ op: 'editPatch', patcherId: into.patcher, changes }], label);
+  setJustPut(fx.id);
+  say(t('c.patch.added', { name: A.fxName(fx) }));
+  return true;
 }
 
 export function PatcherMap(props: { fx: Fx; width: number }) {
@@ -139,34 +186,16 @@ export function PatcherMap(props: { fx: Fx; width: number }) {
   };
 
   // ---- module actions (menu, toolbar, keys)
-  const kinds = () => FX_ORDER.filter(k => k !== 'chords' && S.catalog?.types[k]);
-  const kindItems = (pick: (k: (typeof FX_ORDER)[number]) => void): MenuItem[] =>
-    kinds().map(k => ({ t: 'item', label: tName(S.catalog!.types[k]!.name), icon: FXMETA[k].icon, iconColor: FXMETA[k].color, act: () => pick(k) }));
-  const add = (k: (typeof FX_ORDER)[number]) => {
-    if (!S.catalog) return;
-    const fx = newFx(S.catalog, allocId(), k, S.project.bpm);
-    const s = sel();
-    const beside = s?.kind === 'module' ? byId().get(s.id) : undefined;
-    const at = placeBox(g().modules, width(), beside);
-    const changes: PatchChange[] = [{ change: 'add', module: { fx, label: '', x: at.x, y: at.y } }];
-    // a cable selected: the new effect goes on it (its source → the effect → its end)
-    const c = s?.kind === 'cable' ? g().cables.find(x => x.id === s.id) : undefined;
-    if (c) {
-      const mid = { x: Math.round((outPort(c.from)!.x + inPort(c.to)!.x) / 2 - BOX_W / 2), y: Math.round((outPort(c.from)!.y + inPort(c.to)!.y) / 2 - BOX_H / 2) };
-      changes[0] = { change: 'add', module: { fx, label: '', x: clamp(mid.x, END_W + 8, width() - END_W - 8 - BOX_W), y: clamp(mid.y, 4, MAP_H - BOX_H - 4) } };
-      changes.push({ change: 'disconnect', id: c.id },
-        { change: 'connect', cable: { id: allocId(), from: c.from, to: { kind: 'module', id: fx.id }, gain: 1, mute: false } },
-        { change: 'connect', cable: { id: allocId(), from: { kind: 'module', id: fx.id }, to: c.to, gain: c.gain ?? 1, mute: !!c.mute } });
-    }
-    if (edit(changes, t('c.patch.undo.add'))) { setSel({ kind: 'module', id: fx.id }); say(t('c.patch.added', { name: A.fxName(fx) })); }
+  // adding and replacing go through the effect picker (built-ins, Community effects, plugins),
+  // pointed at this Patcher: beside the selected box, on the selected cable, or in a module's place
+  const pick = (into: Omit<PickInto, 'patcher' | 'width'>) => {
+    const ins = findFx(props.fx.id)?.m; if (!ins) return;
+    openFxPicker(ins.id, undefined, undefined, { patcher: props.fx.id, width: width(), ...into });
   };
+  const add = () => { const s = sel(); pick(s?.kind === 'module' ? { beside: s.id } : s?.kind === 'cable' ? { cable: s.id } : {}); };
+  // the box the picker just put in is selected, once it is on the map
+  watch(() => { const id = justPut(); return id != null && byId().has(id) ? id : null; }, id => { if (id != null) { setSel({ kind: 'module', id }); setJustPut(null); } });
   const bypass = (id: Id) => A.toggleBypass(id);
-  const replace = (id: Id, k: (typeof FX_ORDER)[number]) => {
-    if (!S.catalog) return;
-    const fx = newFx(S.catalog, allocId(), k, S.project.bpm);
-    A.closePlug(id);
-    if (edit([{ change: 'replace', id, fx }], t('c.patch.undo.replace'))) setSel({ kind: 'module', id: fx.id });
-  };
   const duplicate = (id: Id) => {
     const nid = allocId();
     if (edit([{ change: 'duplicate', id, newId: nid }], t('c.patch.undo.duplicate'))) setSel({ kind: 'module', id: nid });
@@ -183,18 +212,13 @@ export function PatcherMap(props: { fx: Fx; width: number }) {
       { t: 'title', label: m.label || A.fxName(m.fx) },
       { t: 'item', label: t('c.patch.open'), kbd: 'Enter', act: () => A.openPlug(m.fx.id) },
       { t: 'item', label: t('c.patch.bypass'), checked: m.fx.bypass, act: () => bypass(m.fx.id) },
-      { t: 'sub', label: t('c.patch.replace'), items: kindItems(k => replace(m.fx.id, k)) },
+      { t: 'item', label: t('c.patch.replace'), act: () => pick({ replace: m.fx.id }) },
       { t: 'item', label: t('c.patch.rename'), act: () => rename(m.fx.id, e.clientX, e.clientY) },
       { t: 'item', label: t('c.patch.duplicate'), act: () => duplicate(m.fx.id) },
       { t: 'sep' },
       { t: 'item', label: t('c.patch.delete'), kbd: 'Del', danger: true, act: () => remove(m.fx.id) },
     ]);
   };
-  const addMenu = (e: MouseEvent) => {
-    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    openMenu(r.left, r.bottom + 4, [{ t: 'title', label: sel()?.kind === 'cable' ? t('c.patch.addOnCable') : t('c.patch.add') }, ...kindItems(add)], 420);
-  };
-
   // ---- cables
   const cableOf = (id: Id) => g().cables.find(c => c.id === id);
   const gainOf = (c: Cable) => { const l = level(); return l && l.id === c.id ? l.gain : c.gain ?? 1; };
@@ -268,7 +292,7 @@ export function PatcherMap(props: { fx: Fx; width: number }) {
   return (
     <div class="patchmap" tabindex="0" role="application" aria-label={t('c.patch.aria')} onKeyDown={key} data-patchmap={props.fx.id}>
       <div class="patchbar">
-        <button class="smallbtn" data-patch-add onClick={addMenu} title={t('c.patch.addTip')}>+ {t('c.patch.add')}</button>
+        <button class="smallbtn" data-patch-add onClick={add} title={t('c.patch.addTip')}>+ {t('c.patch.add')}</button>
         <Show when={selModule()}>{m => <>
           <button class="smallbtn" onClick={() => A.openPlug(m().fx.id)}>{t('c.patch.open')}</button>
           <button class={['smallbtn', { on: m().fx.bypass }]} onClick={() => bypass(m().fx.id)}>{t('c.patch.bypass')}</button>

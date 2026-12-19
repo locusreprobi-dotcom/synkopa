@@ -218,6 +218,13 @@ pub fn problem(p: &Project, owner: &Fx) -> Option<String> {
     validate(owner.id, g, &ids_outside(p, Some(owner.id))).err().map(|e| e.to_string())
 }
 
+/// The graph of the Patcher `owner` when it may run: valid, with every id its own in the whole
+/// project ([`problem`] reports the fault otherwise, and the Patcher passes its input through).
+pub fn runnable<'a>(p: &Project, owner: &'a Fx) -> Option<&'a Patch> {
+    let g = owner.patch.as_ref()?;
+    validate(owner.id, g, &ids_outside(p, Some(owner.id))).is_ok().then_some(g)
+}
+
 /// The Patchers of `p` that break a rule no write may bring in: a Patcher inside a Patcher, or
 /// a module with a sidechain from another insert. (`Engine::set_project` refuses those; other
 /// faults are reported per Patcher, as on open.)
@@ -261,6 +268,11 @@ pub fn drop_hosted(g: &mut Patch) {
     }
     g.modules.retain(|m| !gone.contains(&m.fx.id));
     g.cables.retain(|c| ![c.from, c.to].iter().any(|e| e.module().is_some_and(|id| gone.contains(&id))));
+}
+
+/// Ids of every effect inside a Patcher, in any insert.
+pub fn inner_ids(p: &Project) -> HashSet<Id> {
+    p.chain_fx().flat_map(|at| module_ids(at.fx)).collect()
 }
 
 /// Drops what addresses the effects `ids` by id (automation lanes with their clips, project
@@ -310,7 +322,6 @@ pub fn edit(p: &mut Project, patcher_id: Id, changes: &[PatchChange]) -> Result<
     let mut g = owner.fx.patch.clone().unwrap_or_default();
     let mut d = Dirty::default();
     let mut fresh: Vec<Id> = vec![];
-    let mut dropped: HashSet<Id> = HashSet::new();
     for ch in changes {
         match ch {
             PatchChange::Add { module } => {
@@ -323,7 +334,6 @@ pub fn edit(p: &mut Project, patcher_id: Id, changes: &[PatchChange]) -> Result<
                 g.modules.remove(i);
                 let end = PatchEnd::Module { id: *id };
                 g.cables.retain(|c| c.from != end && c.to != end);
-                dropped.insert(*id);
                 d.mixer = true;
             }
             PatchChange::Replace { id, fx } => {
@@ -343,7 +353,6 @@ pub fn edit(p: &mut Project, patcher_id: Id, changes: &[PatchChange]) -> Result<
                     }
                 }
                 fresh.push(fx.id);
-                dropped.insert(*id);
                 d.mixer = true;
             }
             PatchChange::Duplicate { id, new_id, x, y } => {
@@ -387,7 +396,6 @@ pub fn edit(p: &mut Project, patcher_id: Id, changes: &[PatchChange]) -> Result<
     validate(patcher_id, &g, &ids_outside(p, Some(patcher_id)))?;
     let top = g.modules.iter().map(|m| m.fx.id).chain(g.cables.iter().map(|c| c.id)).max();
     p.fx_slot_mut(patcher_id).unwrap().fx.patch = Some(g);
-    drop_fx_targets(p, &dropped);
     if let Some(top) = top {
         p.next_id = p.next_id.max(top + 1);
     }
@@ -528,11 +536,11 @@ pub fn plan(g: &Patch, latency: impl Fn(&Fx) -> usize) -> Plan {
 
 /// The delay a Patcher adds to its insert: `None` when its graph is not run (a broken one, or
 /// one past the delay budget), which passes the sound through without delay.
-pub fn latency(fx: &Fx, sr: f32, module_latency: impl Fn(&Fx) -> usize) -> Option<usize> {
-    let g = fx.patch.as_ref()?;
-    if fx.bypass || validate(fx.id, g, &HashSet::new()).is_err() {
+pub fn latency(p: &Project, fx: &Fx, sr: f32, module_latency: impl Fn(&Fx) -> usize) -> Option<usize> {
+    if fx.bypass {
         return None;
     }
+    let g = runnable(p, fx)?;
     let plan = plan(g, module_latency);
     (plan.delay_total() <= budget(sr)).then_some(plan.latency)
 }
@@ -875,11 +883,26 @@ mod tests {
         assert!(q.cc_maps.is_empty());
         assert_eq!(graph(&q).cables.iter().map(|c| c.id).collect::<Vec<_>>(), [5004, 5005], "its cables went with it");
         let mut q = p.clone();
-        apply(&mut q, &Op::RemoveFx { fx_id: PATCHER }).unwrap();
+        apply_all(&mut q, &[Op::RemoveFx { fx_id: PATCHER }]).unwrap();
         assert!(q.automations.is_empty() && q.cc_maps.is_empty());
         let mut q = p.clone();
-        apply(&mut q, &Op::RemoveInsert { id: 1 }).unwrap();
+        apply_all(&mut q, &[Op::RemoveInsert { id: 1 }]).unwrap();
         assert!(q.automations.is_empty() && q.cc_maps.is_empty());
+        // moved to another insert (the UI's move: removeFx, then putFx with the same ids, one
+        // batch): its modules live on, and so does what addressed them
+        let mut q = p.clone();
+        let owner = q.fx_slot(PATCHER).unwrap().fx.clone();
+        let to = q.inserts.iter().find(|m| m.id != 1 && m.id != 0).unwrap().id;
+        apply_all(&mut q, &[Op::RemoveFx { fx_id: PATCHER }, Op::PutFx { insert_id: to, fx: owner, index: None }]).unwrap();
+        assert_eq!(q.fx_slot(PATCHER).unwrap().insert.id, to);
+        assert_eq!(q.automations.iter().map(|a| a.id).collect::<Vec<_>>(), [8000, 8001]);
+        assert_eq!(q.cc_maps.len(), 1);
+        // a replacement takes a new id: what addressed the old one goes
+        let mut q = p.clone();
+        let fx = crate::catalog::new_fx(5050, FxKind::Comp, 120.0);
+        apply_all(&mut q, &edit_ops(vec![PatchChange::Replace { id: 5003, fx }])).unwrap();
+        assert_eq!(q.automations.iter().map(|a| a.id).collect::<Vec<_>>(), [8000]);
+        assert!(q.cc_maps.is_empty());
     }
 
     #[test]

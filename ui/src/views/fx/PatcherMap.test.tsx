@@ -16,6 +16,8 @@ let store: typeof import('../../state/store');
 let edit: typeof import('../../state/edit');
 let ui: typeof import('../../state/ui');
 let Map_: typeof import('./PatcherMap');
+let Picker: typeof import('../FxPicker');
+let A: typeof import('../../state/actions');
 
 const PID = 700;
 const tick = async () => {
@@ -58,6 +60,9 @@ beforeEach(async () => {
   store.setS('catalog', await mock.fxCatalog());
   await settle();
   Map_ = await import('./PatcherMap');
+  Picker = await import('../FxPicker');
+  A = await import('../../state/actions');
+  ui.setU('fxPicker', null);
 });
 
 describe('placing a new box', () => {
@@ -148,21 +153,57 @@ describe('the map', () => {
     expect(g().cables.every(c => c.from.kind !== 'module' && c.to.kind !== 'module')).toBe(true);
   });
 
-  it('puts a new effect on the selected cable', async () => {
+  it('adds through the effect picker, pointed at this Patcher, and puts it on the selected cable', async () => {
     await open();
     fireEvent.pointerDown(document.querySelector(`[data-cable="${PID + 3}"]`)!);
     settle();
     fireEvent.click(document.querySelector('[data-patch-add]')!);
     settle();
-    const items = ui.U.menu?.items ?? [];
-    const sat = items.find(i => i.t === 'item' && i.label === store.S.catalog!.types.sat!.name) as { act: () => void } | undefined;
-    expect(sat).toBeTruthy();
-    sat!.act();
+    const into = ui.U.fxPicker?.into;
+    expect(ui.U.fxPicker?.insId).toBe(1);
+    expect(into).toEqual({ patcher: PID, width: 800, cable: PID + 3 });
+    render(() => <Picker.FxPickerHost />);
+    settle();
+    // a Patcher, the notebook and the Chords tool are not offered inside a Patcher
+    const names = [...document.querySelectorAll('.fxpick [data-i]')].map(e => e.textContent ?? '');
+    expect(names.some(n => n.includes(store.S.catalog!.types.sat!.name))).toBe(true);
+    expect(names.some(n => n.includes('Patcher'))).toBe(false);
+    expect(names.some(n => n.includes('Notebook'))).toBe(false);
+    const search = document.querySelector('.fxpick input') as HTMLInputElement;
+    fireEvent.input(search, { target: { value: 'Saturator' } });
+    settle();
+    fireEvent.keyDown(search, { key: 'Enter' });
     await tick();
+    expect(ui.U.fxPicker).toBeNull();
     const added = g().modules.find(m => m.fx.type === 'sat')!;
     expect(added).toBeTruthy();
     expect(cableBetween(PID + 1, added.fx.id)).toBeTruthy();
     expect(cableBetween(added.fx.id, 'output')).toBeTruthy();
     expect(cableBetween(PID + 1, 'output')).toBeUndefined();
+    // and nothing went onto the insert itself
+    expect(store.S.project.inserts.find(m => m.id === 1)!.fx.map(f => f.id)).toEqual([PID]);
+  });
+
+  it('puts a Community effect inside, and replaces a module with one from the picker', async () => {
+    await open();
+    const desc = (await mock.communityList())[0];
+    const comm = A.communityFx(desc);
+    expect(Map_.putIntoPatcher({ patcher: PID, width: 800, beside: PID + 1 }, comm)).toBe(true);
+    await tick();
+    expect(g().modules.find(m => m.fx.id === comm.id)?.fx.community?.id).toBe(desc.manifest.id);
+    expect((await engineG()).modules.some(m => m.fx.id === comm.id)).toBe(true);
+    // the module menu's Replace opens the picker on that module
+    fireEvent.contextMenu(document.querySelector(`[data-module="${PID + 1}"]`)!);
+    settle();
+    const rep = (ui.U.menu?.items ?? []).find(i => i.t === 'item' && i.label === 'Replace with') as { act: () => void } | undefined;
+    rep!.act();
+    settle();
+    expect(ui.U.fxPicker?.into).toEqual({ patcher: PID, width: 800, replace: PID + 1 });
+    const sat = A.builtinFx('sat')!;
+    expect(Map_.putIntoPatcher(ui.U.fxPicker!.into!, sat)).toBe(true);
+    await tick();
+    expect(g().modules.some(m => m.fx.id === PID + 1)).toBe(false);
+    expect(cableBetween('input', sat.id)).toBeTruthy();
+    expect(cableBetween(sat.id, 'output')).toBeTruthy();
   });
 });

@@ -2903,6 +2903,7 @@ export const es: Record<keyof typeof en, string> = {
   "c.patch.chainRefused": "Una cadena con un Patcher aún no se puede guardar como archivo .wavechain",
   "c.fx.hint.patcher": "Divide el sonido, usa efectos uno al lado del otro y mézclalos de nuevo. Las ramas se alinean solas.",
   "c.picker.notebookDesc": "Letra de la canción — una línea = un compás (F8)",
+  "c.picker.replace": "reemplazar",
   "c.picker.pluginPresets": "Los presets del plugin están en su propia ventana.",
   "c.picker.scanning": "Escaneando plugins…",
   "c.picker.search": "Buscar efectos, presets y plugins",

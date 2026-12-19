@@ -27,9 +27,13 @@ test('make a Patcher, wire an effect into it, set a cable, refuse a loop, open t
   await expect(map).toBeVisible();
   await expect(map.locator('[data-cable]')).toHaveCount(1);
 
-  // add a Saturator from the map's own menu
+  // add a Saturator through the effect picker, which puts it inside this Patcher
   await map.locator('[data-patch-add]').click();
-  await app.locator('.ctxmenu').getByRole('menuitem', { name: 'Saturator' }).click();
+  const picker = app.locator('.fxpick');
+  await expect(picker.locator('.fxp-dest')).toContainText('Patcher');
+  await picker.getByLabel('Search effects, presets and plugins').fill('Saturator');
+  await picker.getByLabel('Search effects, presets and plugins').press('Enter');
+  await expect(picker).toHaveCount(0);
   await pollEngine(app, s => ins1(s).fx[n0].patch!.modules.length).toBe(1);
   const sat = ins1(await engine(app)).fx[n0].patch!.modules[0].fx.id;
   const box = map.locator(`[data-module="${sat}"]`);

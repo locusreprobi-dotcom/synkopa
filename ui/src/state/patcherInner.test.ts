@@ -105,4 +105,52 @@ describe('effects inside a Patcher', () => {
     expect(await A.moveFxTo([comp], other, false)).toBeUndefined();
     expect(store.S.project.inserts.map(m => m.fx.map(f => f.id))).toEqual(before);
   });
+
+  it('copied to another insert, a Patcher takes new ids throughout and the copy is wired the same', async () => {
+    const { owner, comp } = await patched();
+    const other = store.S.project.inserts[2].id;
+    await A.moveFxTo([owner], other, true);
+    await sync();
+    const copy = store.S.project.inserts.find(m => m.id === other)!.fx.find(f => f.type === 'patcher')!;
+    expect(copy, 'the engine took the copy').toBeTruthy();
+    const orig = store.findFx(owner)!.f.patch!, g = copy.patch!;
+    const ids = (p: typeof g) => [...p.modules.map(m => m.fx.id), ...p.cables.map(c => c.id)];
+    expect(copy.id).not.toBe(owner);
+    expect(ids(g).filter(id => ids(orig).includes(id) || id === owner)).toEqual([]);
+    const m = g.modules[0].fx.id;
+    expect(m).not.toBe(comp);
+    expect(g.cables.map(c => [c.from.kind === 'module' ? 'm' : c.from.kind, c.to.kind === 'module' ? 'm' : c.to.kind]).sort())
+      .toEqual(orig.cables.map(c => [c.from.kind === 'module' ? 'm' : c.from.kind, c.to.kind === 'module' ? 'm' : c.to.kind]).sort());
+    expect(g.cables.every(c => (c.from.kind !== 'module' || c.from.id === m) && (c.to.kind !== 'module' || c.to.id === m))).toBe(true);
+  });
+
+  it('moved to another insert, a Patcher keeps the automation and bindings of its effects', async () => {
+    const { owner, comp } = await patched();
+    const lane = store.allocId();
+    await edit.commit([{ op: 'putAutomation', automation: { id: lane, name: 'thr', color: '#fff', target: { kind: 'mix', fxId: comp }, points: [] } }], 'lane');
+    await sync();
+    const other = store.S.project.inserts[2].id;
+    await A.moveFxTo([owner], other, false);
+    await sync();
+    expect(store.findFx(comp)?.m.id).toBe(other);
+    expect((store.S.project.automations ?? []).map(a => a.id)).toContain(lane);
+    // removed for good, its effects' lanes go
+    A.removeFx(owner);
+    await sync();
+    expect((store.S.project.automations ?? []).map(a => a.id)).not.toContain(lane);
+  });
+
+  it('a knob on an effect inside a Patcher moves that effect at once, adding no slot', async () => {
+    const { ins, owner, comp } = await patched();
+    const slots = store.S.project.inserts.find(m => m.id === ins)!.fx.length;
+    const fx = { ...store.plain(moduleOf(owner, comp)!.fx), params: { ...store.plain(moduleOf(owner, comp)!.fx.params), thr: -31 } };
+    const done = edit.commit([{ op: 'putFx', insertId: ins, fx }], 'knob');
+    // the local mirror, before the engine replies (replies are held during a drag)
+    expect(moduleOf(owner, comp)?.fx.params.thr).toBe(-31);
+    expect(store.S.project.inserts.find(m => m.id === ins)!.fx.length).toBe(slots);
+    await done;
+    await sync();
+    expect(moduleOf(owner, comp)?.fx.params.thr).toBe(-31);
+    expect(store.S.project.inserts.find(m => m.id === ins)!.fx.length).toBe(slots);
+  });
 });

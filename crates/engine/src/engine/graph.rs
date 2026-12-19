@@ -672,18 +672,18 @@ pub fn playback_latency(p: &Project, sr: f32) -> usize {
 
 /// [`playback_latency`] with the latency each hosted plugin reports (`hosted`, by effect id).
 pub(crate) fn playback_latency_with(p: &Project, sr: f32, hosted: &HashMap<Id, usize>) -> usize {
-    let lat: Vec<usize> = p.inserts.iter().map(|m| m.fx.iter().map(|f| fx_latency(f, sr, hosted)).sum()).collect();
+    let lat: Vec<usize> = p.inserts.iter().map(|m| m.fx.iter().map(|f| fx_latency(f, p, sr, hosted)).sum()).collect();
     let routes = crate::routing::latency(p, &crate::routing::order(p), &lat);
     lat.first().copied().unwrap_or(0) + routes.at_master
 }
 
 /// The delay one effect adds: `catalog::latency` for built-in effects, the reported value
 /// for hosted plugins (0 when bypassed or not loaded).
-fn fx_latency(f: &crate::model::Fx, sr: f32, hosted: &HashMap<Id, usize>) -> usize {
+fn fx_latency(f: &crate::model::Fx, p: &Project, sr: f32, hosted: &HashMap<Id, usize>) -> usize {
     match f.kind {
         FxKind::Plugin | FxKind::Community if f.bypass => 0,
         FxKind::Plugin | FxKind::Community => hosted.get(&f.id).copied().unwrap_or(0),
-        FxKind::Patcher => crate::patch::latency(f, sr, |m| fx_latency(m, sr, hosted)).unwrap_or(0),
+        FxKind::Patcher => crate::patch::latency(p, f, sr, |m| fx_latency(m, p, sr, hosted)).unwrap_or(0),
         _ => crate::catalog::latency(f, sr),
     }
 }
@@ -955,7 +955,7 @@ pub(crate) fn build_graph(
         .collect();
     hosted.retain(|id, _| p.locate_fx(*id).is_some_and(|at| matches!(at.fx.kind, FxKind::Plugin | FxKind::Community)));
     side.retain(|id| hosted.contains_key(id));
-    let lat: Vec<usize> = p.inserts.iter().map(|m| m.fx.iter().map(|f| fx_latency(f, sr, hosted)).sum()).collect();
+    let lat: Vec<usize> = p.inserts.iter().map(|m| m.fx.iter().map(|f| fx_latency(f, p, sr, hosted)).sum()).collect();
     let order = crate::routing::order(p);
     let routes = crate::routing::latency(p, &order, &lat);
     let fed: Vec<bool> = (0..p.inserts.len()).map(|k| order.sends.iter().any(|v| v.iter().any(|s| s.0 == k))).collect();
@@ -975,7 +975,7 @@ pub(crate) fn build_graph(
                     .zip(procs)
                     .map(|(f, proc)| {
                         let (params, _) = fx_send(f, p, factory);
-                        FxSlot::new(f.id, f.kind, f.bypass, f.mix.clamp(0.0, 1.0), proc, params, fx_latency(f, sr, hosted))
+                        FxSlot::new(f.id, f.kind, f.bypass, f.mix.clamp(0.0, 1.0), proc, params, fx_latency(f, p, sr, hosted))
                             .with_key(key_of(k, f))
                     })
                     .collect();
@@ -1002,7 +1002,7 @@ pub(crate) fn build_graph(
     let realtime: Vec<usize> = p
         .inserts
         .iter()
-        .map(|m| m.fx.iter().filter(|f| live_instances && f.kind == FxKind::Community).map(|f| fx_latency(f, sr, hosted)).sum())
+        .map(|m| m.fx.iter().filter(|f| live_instances && f.kind == FxKind::Community).map(|f| fx_latency(f, p, sr, hosted)).sum())
         .collect();
     let realtime = crate::routing::latency(p, &order, &realtime).at_master + realtime.first().copied().unwrap_or(0);
     Graph::new(inserts, tracks, monitor_track(p), max_block)
@@ -1106,7 +1106,8 @@ fn build_patcher(
     side: &mut HashSet<Id>,
 ) -> crate::rt::patcher::PatcherRt {
     use crate::rt::patcher::{CableSpec, Dst, PatcherRt, Src};
-    let Some(g) = f.patch.as_ref().filter(|g| crate::patch::validate(f.id, g, &HashSet::new()).is_ok()) else {
+    // a graph `problem` reports (a loop, an id another effect also has, ...) does not run
+    let Some(g) = crate::patch::runnable(p, f) else {
         return PatcherRt::passthrough(sr, max_block);
     };
     // which modules run does not depend on latency; their processors come first, as a hosted
@@ -1117,7 +1118,7 @@ fn build_patcher(
         let m = &g.modules[i].fx;
         procs.insert(i, make_proc(m, p, live, sr, max_block, factory, live_instances, errs, hosted, side));
     }
-    let plan = crate::patch::plan(g, |m| fx_latency(m, sr, hosted));
+    let plan = crate::patch::plan(g, |m| fx_latency(m, p, sr, hosted));
     if plan.delay_total() > crate::patch::budget(sr) {
         errs.insert(
             f.id,
@@ -1137,7 +1138,7 @@ fn build_patcher(
         .iter()
         .map(|&i| {
             let m = &g.modules[i].fx;
-            let lat = fx_latency(m, sr, hosted);
+            let lat = fx_latency(m, p, sr, hosted);
             let (params, _) = fx_send(m, p, factory);
             (FxSlot::new(m.id, m.kind, m.bypass, m.mix.clamp(0.0, 1.0), procs.remove(&i).flatten(), params, lat), lat)
         })

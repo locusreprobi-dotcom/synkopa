@@ -156,9 +156,7 @@ export function applyOp(p: Project, op: Op): void {
     case 'removeInsert': {
       if (op.id === 0) throw new OpError('the master cannot be removed');
       if (!p.inserts.some(m => m.id === op.id)) throw new OpError(`no insert with id ${op.id}`);
-      const inner = new Set(p.inserts.filter(m => m.id === op.id).flatMap(m => m.fx.flatMap(moduleIds)));
       p.inserts = p.inserts.filter(m => m.id !== op.id);
-      dropFxTargets(p, inner);
       forgetInsert(p, op.id);
       // sidechains from it fall back to their own signal; ignored pairs with it go
       for (const f of p.inserts.flatMap(m => m.fx)) if (f.key === op.id) delete f.key;
@@ -217,11 +215,9 @@ export function applyOp(p: Project, op: Op): void {
       return;
     case 'removeFx': {
       refuseInner(p, op.fxId, 'remove');
-      const inner = new Set([...chainSlots(p)].filter(f => f.id === op.fxId).flatMap(moduleIds));
       let found = false;
       for (const m of p.inserts) { const n = m.fx.length; m.fx = m.fx.filter(f => f.id !== op.fxId); found ||= m.fx.length !== n; }
       if (!found) throw new OpError(`no effect with id ${op.fxId}`);
-      dropFxTargets(p, inner);
       return;
     }
     case 'moveFx': {
@@ -506,9 +502,16 @@ export function copyProject({ clips, patterns, ...rest }: Project): Project {
 }
 
 /** All ops or none. Returns the new project (the input is not modified). */
+/** Ids of every effect inside a Patcher, in any insert. */
+const innerIds = (p: Project): Set<Id> => new Set([...chainSlots(p)].flatMap(moduleIds));
+
 export function applyAll(p: Project, ops: Op[]): Project {
   const work = copyProject(p);
+  const inner = innerIds(p);
   for (const op of ops) applyOp(work, op);
+  // what addressed an effect inside a Patcher goes with it once the batch is done (as in
+  // ops.rs `apply_all`): moving a Patcher (removeFx, then putFx with the same ids) keeps them
+  if (inner.size) { const now = innerIds(work); dropFxTargets(work, new Set([...inner].filter(id => !now.has(id)))); }
   normalizeGroups(work);
   thawPlayed(work);
   return work;

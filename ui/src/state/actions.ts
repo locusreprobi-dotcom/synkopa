@@ -1,5 +1,6 @@
 // Commands shared by the toolbar, keyboard, menus and views.
 import { coverSavedTo } from '../lib/exportCover';
+import { copyWithNewIds } from '../lib/patch';
 import { newProjectIdentity, projectId as projectInstanceId, projectSavedTo, recheckProjectKey } from './keySuggest';
 import { setKeyOp } from './songKey';
 import { batch, createSignal } from '../lib/reactive';
@@ -1129,10 +1130,29 @@ export function fxOp(fx: Fx, insId?: Id): Op {
   const ins = insId ?? findFx(fx.id)?.m.id ?? 0;
   return { op: 'putFx', insertId: ins, fx: plain(fx) };
 }
+/** A new built-in effect, with preset `preset` loaded (none: its default), not yet placed anywhere. */
+export function builtinFx(type: AnyBuiltinKind, preset?: number): Fx | null {
+  if (!S.catalog) return null;
+  const f = newFx(S.catalog, allocId(), type, S.project.bpm);
+  return preset != null && preset > 0 && presetList(S.catalog, type)[preset] ? loadPresetFx(S.catalog, f, preset, S.project.bpm) : f;
+}
+/** A scanned plugin as a new effect; one that cannot run here (`unsupported`) is refused with its reason. */
+export function pluginFx(info: PluginInfo): Fx | null {
+  if (info.unsupported) { say(t('d.act.pluginUnsupported', { name: info.name, why: info.unsupported })); return null; }
+  return { id: allocId(), type: 'plugin', bypass: false, preset: null, params: {}, plugin: { format: info.format, path: info.path, cid: info.cid, name: info.name, vendor: info.vendor } };
+}
+/** An installed native Community effect as a new effect, addressed by exact ZIP SHA-256, at its defaults. */
+export function communityFx(desc: import('../api/types').CommunityDescriptor): Fx {
+  const params: Record<string, number> = {};
+  for (const p of desc.manifest.params) params[p.id] = p.default;
+  return {
+    id: allocId(), type: 'community', bypass: false, preset: null, params,
+    community: { id: desc.manifest.id, version: desc.manifest.version, sha256: desc.sha256, label: desc.manifest.name },
+  };
+}
 export function addFx(insId: Id, type: AnyBuiltinKind, preset?: number) {
-  if (!S.catalog) return;
-  let f = newFx(S.catalog, allocId(), type, S.project.bpm);
-  if (preset != null && preset > 0 && presetList(S.catalog, type)[preset]) f = loadPresetFx(S.catalog, f, preset, S.project.bpm);
+  const f = builtinFx(type, preset);
+  if (!f || !S.catalog) return;
   commit([{ op: 'putFx', insertId: insId, fx: f }], t('d.act.op.addfx'));
   setU({ mixSel: insId, fxSel: f.id });
   openPlug(f.id);
@@ -1143,8 +1163,8 @@ export function addFx(insId: Id, type: AnyBuiltinKind, preset?: number) {
 }
 /** Put a scanned plugin on an insert. One that cannot run here (`unsupported`) is refused with its reason. */
 export function addPlugin(insId: Id, info: PluginInfo): boolean {
-  if (info.unsupported) { say(t('d.act.pluginUnsupported', { name: info.name, why: info.unsupported })); return false; }
-  const f: Fx = { id: allocId(), type: 'plugin', bypass: false, preset: null, params: {}, plugin: { format: info.format, path: info.path, cid: info.cid, name: info.name, vendor: info.vendor } };
+  const f = pluginFx(info);
+  if (!f) return false;
   commit([{ op: 'putFx', insertId: insId, fx: f }], t('d.act.op.addplugin', { format: PLUGIN_FORMAT_LABEL[info.format] }));
   setU({ mixSel: insId, fxSel: f.id });
   openPlug(f.id);
@@ -1153,16 +1173,7 @@ export function addPlugin(insId: Id, info: PluginInfo): boolean {
 }
 /** Put an installed native Community effect on an insert, addressed by exact ZIP SHA-256. */
 export function addCommunityFx(insId: Id, desc: import('../api/types').CommunityDescriptor): boolean {
-  const params: Record<string, number> = {};
-  for (const p of desc.manifest.params) params[p.id] = p.default;
-  const f: Fx = {
-    id: allocId(),
-    type: 'community',
-    bypass: false,
-    preset: null,
-    params,
-    community: { id: desc.manifest.id, version: desc.manifest.version, sha256: desc.sha256, label: desc.manifest.name },
-  };
+  const f = communityFx(desc);
   commit([{ op: 'putFx', insertId: insId, fx: f }], t('d.act.op.addfx'));
   setU({ mixSel: insId, fxSel: f.id });
   openPlug(f.id);
@@ -1192,9 +1203,17 @@ export async function moveFxTo(fxIds: Id[], toIns: Id, copy: boolean) {
   const keyed = (fx: Fx): Fx => { if (fx.key != null && keyError(S.project, toIns, fx)) delete fx.key; return fx; };
   for (const { f } of list) {
     if (!copy) { ops.push({ op: 'removeFx', fxId: f.id }, { op: 'putFx', insertId: toIns, fx: keyed(plain(f)) }); continue; }
-    let fx: Fx = keyed({ ...plain(f), id: allocId() });
-    if (fx.type === 'plugin' && fx.plugin && !S.fxErrors[f.id]) {
-      try { fx = { ...fx, plugin: { ...fx.plugin, state: await be().pluginState(f.id) } }; } catch (e) { console.warn(e); }
+    // a Patcher's modules and cables take new ids too: the copy sits beside the original
+    let fx: Fx = keyed(copyWithNewIds(plain(f), allocId));
+    // a hosted plugin keeps its current sound, also as a module of a copied Patcher
+    const live = async (from: Fx, to: Fx): Promise<Fx> => {
+      if (to.type !== 'plugin' || !to.plugin || S.fxErrors[from.id]) return to;
+      try { return { ...to, plugin: { ...to.plugin, state: await be().pluginState(from.id) } }; } catch (e) { console.warn(e); return to; }
+    };
+    fx = await live(f, fx);
+    if (fx.patch && f.patch) {
+      const src = f.patch.modules;
+      fx.patch.modules = await Promise.all(fx.patch.modules.map(async (m, i) => ({ ...m, fx: await live(src[i].fx, m.fx) })));
     }
     ops.push({ op: 'putFx', insertId: toIns, fx });
   }
