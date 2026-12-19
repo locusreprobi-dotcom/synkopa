@@ -55,6 +55,13 @@ test('a shortcut moves to a new key, keeps its rules there, and is kept after a 
   await app.getByRole('menuitem', { name: 'Edit', exact: true }).click();
   await expect(app.getByRole('menuitem', { name: /^Undo(:.*)?$/ }).locator('.kbd')).toHaveText('');
   await app.keyboard.press('Escape');
+  // and so does Help
+  await app.keyboard.press('?');
+  const help = app.getByRole('dialog', { name: 'Keyboard shortcuts' });
+  await expect(help.locator('.helplist .sc', { hasText: 'Metronome' })).toHaveText(/^Metronome\W*Ctrl\W*Z$/);
+  await expect(help.locator('.helplist .sc', { hasText: 'Play / Stop' })).toHaveText(/^Play \/ Stop\W*K$/);
+  await app.keyboard.press('Escape');
+  await expect(help).toBeHidden();
 
   // kept across a restart
   await app.reload();
@@ -79,6 +86,10 @@ test('the Mixer shows as many effect slots as Settings asks, and an empty one ad
   await expect(chain.locator('[data-empty-slot]')).toHaveCount(Math.max(1, 8 - used));
   // the numbers carry on after the effects, up to 8
   await expect(chain.locator('[data-empty-slot]').last().locator('.n')).toHaveText(String(Math.max(used + 1, 8)));
+  // the numbers can be seen, not only read
+  const num = chain.locator('[data-empty-slot]').last().locator('.n');
+  await expect(num).toBeVisible();
+  expect(Number(await num.evaluate(el => getComputedStyle(el).opacity))).toBeGreaterThan(0.3);
   await chain.locator('[data-empty-slot]').last().click();
   await expect(app.locator('.fxpick')).toBeVisible();
 });

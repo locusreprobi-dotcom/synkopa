@@ -4,10 +4,10 @@
 // canonical seed, so the same genre always opens the same sketch; "Generate variation"
 // re-rolls the seed for a fresh take of that genre.
 import { For, Show } from 'solid-js';
-import { createSignal } from '../lib/reactive';
+import { createSignal, watch } from '../lib/reactive';
 import { t } from '../lib/i18n';
 import * as A from '../state/actions';
-import { refreshRecent, templates } from '../state/recent';
+import { listTemplates, refreshRecent, templates } from '../state/recent';
 import { STYLES, STARTER_CANON_SEED, type StarterId } from '../state/starter';
 import { defaultTemplate } from '../state/startup';
 import { setU, U } from '../state/ui';
@@ -22,9 +22,27 @@ const newSeed = () => Math.floor(Math.random() * 100000);
 type Pick = { kind: 'empty' } | { kind: 'genre'; id: StarterId } | { kind: 'user'; name: string };
 
 export function NewProjectDialog() {
-  // the default template (Settings → General) is picked first; none set: the lo-fi sketch, as before
-  const d = defaultTemplate();
-  const [pick, setPick] = createSignal<Pick>(d.kind === 'empty' ? { kind: 'genre', id: 'lofi' } : d);
+  // the default template (Settings → General) is picked first, as it is each time the dialog
+  // opens; none set: the lo-fi sketch, as before
+  const lofi: Pick = { kind: 'genre', id: 'lofi' };
+  const initial = (): Pick => { const d = defaultTemplate(); return d.kind === 'empty' ? lofi : d; };
+  const [pick, setPick] = createSignal<Pick>(initial());
+  /** A saved default template that is not there any more (its name), until the user picks. */
+  const [gone, setGone] = createSignal<string | null>(null);
+  watch(() => U.newProjWin, open => {
+    if (!open) return;
+    setGone(null);
+    const first = initial();
+    setPick(first);
+    if (first.kind !== 'user') return;
+    void listTemplates().then(list => {
+      // still open, the user has not picked yet, and the template is not among those listed
+      const p = pick();
+      if (!U.newProjWin || !list || p.kind !== 'user' || p.name !== first.name || list.some(x => x.name === first.name)) return;
+      setGone(first.name);
+      setPick(lofi);
+    });
+  });
   const [vary, setVary] = createSignal(false);
   const pickedGenre = (id: StarterId) => { const p = pick(); return p.kind === 'genre' && p.id === id; };
   const pickedUser = (name: string) => { const p = pick(); return p.kind === 'user' && p.name === name; };
@@ -42,6 +60,7 @@ export function NewProjectDialog() {
         <div class="overlay" onPointerDown={closeNewProject}>
           <div class="dialog upddlg npdlg" aria-label={t('d.newproj.title')} ref={el => modal(el, { close: closeNewProject })} onPointerDown={e => e.stopPropagation()}>
             <div class="hd"><span>{t('d.newproj.title')}</span><button aria-label={t('d.upd.btn.close')} onClick={() => closeNewProject()}>×</button></div>
+            <Show when={gone()}>{name => <p class="np-gone" role="status">{t('d.newproj.defaultGone', { name: name() })}</p>}</Show>
             <div class="np-grid">
               <div class="np-col">
                 <div class="np-head">{t('d.newproj.emptyHead')}</div>

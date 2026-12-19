@@ -180,6 +180,50 @@ pub const NO_EDITOR: &str = "NO_EDITOR: this plugin has no window of its own; it
 
 /// A question about a plugin's window in another process: answered at once by a healthy host.
 pub const WINDOW_CALL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// One shortcut a plugin window hands to Synkopa, as the UI and a plugin host process send it:
+/// `KeyboardEvent.code` with exactly these modifiers (Settings → Keyboard, #723).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct HostKeyDto {
+    pub code: String,
+    #[serde(default)]
+    pub ctrl: bool,
+    #[serde(default)]
+    pub shift: bool,
+    #[serde(default)]
+    pub alt: bool,
+}
+
+/// The shortcuts the user moved: the new keys plugin windows take (`take`) and the defaults
+/// they leave to the plugin (`drop`). See `wave_plugin_windows::HostKeys`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct HostKeysDto {
+    #[serde(default)]
+    pub take: Vec<HostKeyDto>,
+    #[serde(default)]
+    pub drop: Vec<HostKeyDto>,
+}
+
+/// More than any keymap has: a bound on what a caller can make the router search.
+const HOST_KEYS_MAX: usize = 64;
+
+impl HostKeysDto {
+    pub fn to_keys(&self) -> wave_plugin_windows::HostKeys {
+        let conv = |l: &[HostKeyDto]| {
+            l.iter()
+                .take(HOST_KEYS_MAX)
+                .map(|k| (k.code.clone(), wave_plugin_windows::Mods { shift: k.shift, ctrl: k.ctrl, alt: k.alt, meta: false }))
+                .collect()
+        };
+        wave_plugin_windows::HostKeys { take: conv(&self.take), drop: conv(&self.drop) }
+    }
+    pub fn from_keys(k: &wave_plugin_windows::HostKeys) -> Self {
+        let conv = |l: &[(String, wave_plugin_windows::Mods)]| {
+            l.iter().map(|(code, m)| HostKeyDto { code: code.clone(), ctrl: m.ctrl, shift: m.shift, alt: m.alt }).collect()
+        };
+        HostKeysDto { take: conv(&k.take), drop: conv(&k.drop) }
+    }
+}
 /// Opening it: the plugin builds its interface, which can take a while the first time.
 pub const WINDOW_OPEN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
@@ -978,6 +1022,7 @@ impl Plugins {
             "op": "open", "tag": fx, "title": label.title, "subtitle": label.subtitle, "pinned": pinned,
             "keysToPlugin": keys_to_plugin,
             "typing": wave_plugin_windows::keys::typing_keyboard(), "scale": wave_plugin_windows::keys::scale_layout(),
+            "hostKeys": HostKeysDto::from_keys(&wave_plugin_windows::keys::host_keys()),
             // X11 keeps it above Synkopa's window without tying the processes together; on
             // Windows an owner in another process would (see `host_process`)
             "owner": if cfg!(target_os = "linux") { owner } else { None },
@@ -1059,6 +1104,24 @@ impl Plugins {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn moved_shortcuts_arrive_as_the_ui_sends_them_and_go_on_unchanged() {
+        let dto: HostKeysDto = serde_json::from_value(serde_json::json!({
+            "take": [{ "code": "KeyK", "ctrl": false, "shift": false, "alt": false }],
+            "drop": [{ "code": "Space" }],
+        }))
+        .unwrap();
+        let keys = dto.to_keys();
+        assert_eq!(keys.take, vec![("KeyK".to_owned(), wave_plugin_windows::Mods::NONE)]);
+        assert_eq!(keys.drop, vec![("Space".to_owned(), wave_plugin_windows::Mods::NONE)]);
+        assert_eq!(HostKeysDto::from_keys(&keys), dto);
+        // a call without them (a typing-keyboard update) is no keymap
+        assert!(serde_json::from_value::<HostKeysDto>(serde_json::Value::Null).is_err());
+        // at most HOST_KEYS_MAX of each
+        let many = HostKeysDto { take: vec![HostKeyDto { code: "KeyK".into(), ctrl: false, shift: false, alt: false }; 500], drop: vec![] };
+        assert_eq!(many.to_keys().take.len(), HOST_KEYS_MAX);
+    }
+
     use super::*;
 
     #[test]

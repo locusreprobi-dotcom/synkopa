@@ -58,9 +58,12 @@ export function KeyboardSection() {
             return (
               <div class={['setkeyrow', { moved: moved() }]} data-keycmd={c.id}>
                 <span class="setkeyname">{t(c.label)}<Show when={moved()}><small>{t('d.set.keys.changed')}</small></Show></span>
+                {/* the key it has now (or the prompt while it listens), for a screen reader: the
+                    button's label names the command and the action only */}
+                <span id={'setkeycur-' + c.id} class="sronly">{capturing() === c.id ? t('d.set.keys.press') : cur() ? showCombo(cur()) : t('d.set.keys.none')}</span>
                 <button type="button" class={['setkeybtn', { listen: capturing() === c.id, none: !cur() }]} aria-label={t('d.set.keys.change', { name: t(c.label) })}
-                  aria-pressed={capturing() === c.id ? 'true' : 'false'}
-                  onClick={() => { setNote(''); setCapturing(capturing() === c.id ? null : c.id); }}>
+                  aria-describedby={'setkeycur-' + c.id} aria-pressed={capturing() === c.id ? 'true' : 'false'}
+                  onClick={() => { const on = capturing() !== c.id; setNote(on ? t('d.set.keys.press') : ''); setCapturing(on ? c.id : null); }}>
                   {capturing() === c.id ? t('d.set.keys.press') : cur() ? showCombo(cur()) : t('d.set.keys.none')}
                 </button>
                 <button type="button" class="smallbtn setkeyreset" disabled={!moved()} title={t('d.set.keys.resetTip', { key: showCombo(c.def) })}

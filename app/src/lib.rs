@@ -2276,6 +2276,22 @@ fn plugin_typing_keys(app: St<'_>, on: bool, scale: Option<bool>) {
     }
 }
 
+/// The shortcuts the user moved in Settings → Keyboard (#723) that a focused plugin window hands
+/// to Synkopa: a moved Play / stop, Save or window key reaches the app (`plugin-key`) from there
+/// too, and the key it left goes to the plugin.
+#[tauri::command]
+fn plugin_host_keys(app: St<'_>, keys: plugins::HostKeysDto) {
+    wave_plugin_windows::set_host_keys(keys.to_keys());
+    let hosts = app.plugins.isolated_hosts();
+    if !hosts.is_empty() {
+        std::thread::spawn(move || {
+            for h in hosts {
+                let _ = h.ui(json!({ "op": "hostKeys", "hostKeys": keys }), plugins::WINDOW_CALL_TIMEOUT);
+            }
+        });
+    }
+}
+
 /// "Load anyway": the effect or plugin channel `fx_id` loads although Synkopa's safety check
 /// refused it (see `plugin_probe`).
 #[tauri::command]
@@ -3051,6 +3067,7 @@ pub fn run(project_arg: Option<&str>) {
             plugin_editor_rect,
             plugin_editor_show,
             plugin_typing_keys,
+            plugin_host_keys,
             plugin_crash_suspects,
             crash_report,
             open_new_issue,

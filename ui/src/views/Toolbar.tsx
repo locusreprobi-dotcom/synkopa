@@ -69,6 +69,10 @@ import { modal } from '../ui/modal';
 
 /** A command's key as Settings → Keyboard has it now (#723), for the menus. */
 const kb = (id: string) => showCombo(bindingOf(id, prefs().keys));
+/** Commands' keys where a list spells them its own way (Help, the palette button): that text
+ *  while they keep their defaults, else the keys they have now (one with none: "No key"). */
+const kbOr = (fallback: string, ...ids: string[]) =>
+  ids.every(id => !(id in prefs().keys)) ? fallback : ids.map(id => kb(id) || t('d.set.keys.none')).join(' · ');
 
 export const TOOLS: [Tool, string, TranslationKey][] = [
   ['draw', 'P', 'a.tb.toolDraw'], ['paint', 'B', 'a.tb.toolPaint'], ['erase', 'D', 'a.tb.toolErase'], ['mute', 'T', 'a.tb.toolMute'], ['slip', 'S', 'a.tb.toolSlip'], ['slice', 'C', 'a.tb.toolSlice'], ['select', 'E', 'a.tb.toolSelect'],
@@ -366,8 +370,8 @@ export function Toolbar() {
         <div class="tbc tbmenus" data-drag>
           <ChipBoundary name={t('d.ui.pn.menus')}>
             <MenuBar />
-            <button class="cmdbtn" title={t('a.cmd.title') + ' (Ctrl+K)'} aria-label={t('a.cmd.title')} onClick={() => setPaletteOpen(true)}>
-              <Icon d="M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0 M15 15l6 6" size={13} sw={1.9} /><kbd>Ctrl K</kbd>
+            <button class="cmdbtn" title={t('a.cmd.title') + (kb('palette') ? ` (${kbOr('Ctrl+K', 'palette')})` : '')} aria-label={t('a.cmd.title')} onClick={() => setPaletteOpen(true)}>
+              <Icon d="M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0 M15 15l6 6" size={13} sw={1.9} /><Show when={kb('palette')}><kbd>{kbOr('Ctrl K', 'palette')}</kbd></Show>
             </button>
             {/* turned off, the button keeps its room (an empty slot of its width), so the status line under the menus stays as wide;
                 when compact it shrinks and then disappears with the button (f5 / f7) */}
@@ -806,30 +810,30 @@ function PatSelector() {
 }
 
 const shortcuts = (): [string, string][] => [
-  ['Play / Stop', t('a.sc.1')],
+  ['Play / Stop', kbOr(t('a.sc.1'), 'play')],
   [t('d.ask.button'), 'F1'],
-  [t('a.sc.2'), 'F9'],
+  [t('a.sc.2'), kbOr('F9', 'mixer')],
   [t('a.sc.routeCh'), 'Ctrl+L'],
   [t('a.sc.spreadCh'), 'Shift+Ctrl+L'],
   [t('a.sc.selCh'), t('a.sc.selChKeys')],
-  [t('a.sc.3'), 'F5'],
+  [t('a.sc.3'), kbOr('F5', 'playlist')],
   [t('a.sc.4'), t('a.sc.5')],
-  [t('a.sc.107'), 'F7'],
+  [t('a.sc.107'), kbOr('F7', 'roll')],
   [t('a.sc.108'), 'F4 · F2'],
   [t('a.sc.109'), 'Num 1–9 · Num + −'],
   [t('a.sc.110'), 'Shift+Ctrl+C'],
   [t('a.sc.111'), 'G'],
-  [t('a.sc.6'), 'Shift+F9'],
+  [t('a.sc.6'), kbOr('Shift+F9', 'fxPicker')],
   [t('a.sc.7'), t('a.sc.8')],
-  [t('a.sc.9'), 'R'],
-  [t('a.sc.164'), 'Ctrl+T'],
+  [t('a.sc.9'), kbOr('R', 'record')],
+  [t('a.sc.164'), kbOr('Ctrl+T', 'typing')],
   [t('a.sc.160'), t('a.sc.161')],
   [t('a.sc.162'), t('a.sc.163')],
-  [t('a.sc.10'), 'F'],
-  [t('a.sc.11'), 'Home'],
+  [t('a.sc.10'), kbOr('F', 'follow')],
+  [t('a.sc.11'), kbOr('Home', 'home')],
   ['Browser', 'Alt+F8'],
   [t('d.br.search'), 'Ctrl+F'],
-  [t('a.sc.12'), 'F8'],
+  [t('a.sc.12'), kbOr('F8', 'notebook')],
   [t('a.mn.fullscreen'), 'F11'],
   [t('a.sc.13'), t('a.sc.14')],
   [t('a.sc.15'), t('a.sc.16')],
@@ -838,14 +842,14 @@ const shortcuts = (): [string, string][] => [
   [t('a.sc.19'), 'T · S · C · E'],
   [t('a.sc.20'), t('a.sc.21')],
   [t('a.sc.22'), t('a.sc.23')],
-  [t('a.sc.24'), 'Ctrl+A'],
+  [t('a.sc.24'), kbOr('Ctrl+A', 'selectAll')],
   [t('a.sc.25'), 'Esc'],
   [t('a.sc.26'), t('a.sc.27')],
   [t('a.sc.28'), t('a.sc.29')],
-  [t('a.sc.30'), 'Ctrl+B'],
-  [t('a.sc.deselect'), 'Ctrl+D'],
-  [t('a.sc.31'), 'Ctrl+C · X · V'],
-  [t('a.sc.32'), 'Del'],
+  [t('a.sc.30'), kbOr('Ctrl+B', 'duplicate')],
+  [t('a.sc.deselect'), kbOr('Ctrl+D', 'deselect')],
+  [t('a.sc.31'), kbOr('Ctrl+C · X · V', 'copy', 'cut', 'paste')],
+  [t('a.sc.32'), kbOr('Del', 'delete')],
   [t('a.sc.33'), 'Alt+M'],
   [t('a.pl.merge'), 'Ctrl+G'],
   [t('a.sc.clipGroup'), 'Shift+G · Alt+G'],
@@ -854,12 +858,12 @@ const shortcuts = (): [string, string][] => [
   [t('a.sc.mkAdd'), 'Alt+T'],
   [t('a.sc.mkJump'), 'Alt + ← → · Alt+Num / *'],
   [t('a.sc.mkStrip'), t('a.sc.mkStripKeys')],
-  [t('a.mn.metro'), 'Ctrl+M'],
+  [t('a.mn.metro'), kbOr('Ctrl+M', 'metronome')],
   [t('a.au.lastCreateMenu'), 'Ctrl+Shift+E'],
   [t('a.sc.stretchMode'), 'Shift+M'],
   [t('a.sc.34'), 'Shift + ← →'],
   [t('a.sc.35'), 'Shift + ↑ ↓'],
-  [t('a.sc.36'), 'Ctrl+Z · Ctrl+Y · Ctrl+Shift+Z'],
+  [t('a.sc.36'), kbOr('Ctrl+Z · Ctrl+Y · Ctrl+Shift+Z', 'undo', 'redo')],
   [t('a.sc.37'), t('a.sc.38')],
   [t('a.sc.39'), t('a.sc.40')],
   [t('a.sc.41'), t('a.sc.14')],
@@ -870,10 +874,10 @@ const shortcuts = (): [string, string][] => [
   [t('a.sc.50'), t('a.sc.51')],
   [t('a.sc.52'), t('a.sc.53')],
   [t('a.sc.54'), t('a.sc.55')],
-  [t('a.sc.56'), 'Ctrl+Shift+N · Ctrl+O'],
+  [t('a.sc.56'), kbOr('Ctrl+Shift+N · Ctrl+O', 'newProject', 'open')],
   [t('a.mn.saveVersion'), 'Ctrl+N'],
-  [t('a.sc.57'), 'Ctrl+S · Ctrl+Shift+S'],
-  [t('a.sc.58'), 'Ctrl+Shift+R'],
+  [t('a.sc.57'), kbOr('Ctrl+S · Ctrl+Shift+S', 'save', 'saveAs')],
+  [t('a.sc.58'), kbOr('Ctrl+Shift+R', 'export')],
   [t('a.sc.59'), t('a.sc.60')],
   [t('a.sc.61'), t('a.sc.62')],
   ['Comping (swipe)', t('a.sc.63')],
@@ -950,7 +954,7 @@ export function Help() {
       <div class="overlay" onPointerDown={close}>
         <div class="dialog helpdlg" aria-label={t('a.tb.helpTitle')} ref={el => modal(el, { close })} onPointerDown={e => e.stopPropagation()}>
           <div class="hd"><span>{t('a.tb.helpTitle')}</span>
-            <button class="chip helpcmd" onClick={() => { close(); setPaletteOpen(true); }}>{t('a.cmd.title')}<kbd>Ctrl K</kbd></button>
+            <button class="chip helpcmd" onClick={() => { close(); setPaletteOpen(true); }}>{t('a.cmd.title')}<Show when={kb('palette')}><kbd>{kbOr('Ctrl K', 'palette')}</kbd></Show></button>
             <button aria-label={t('a.tb.close')} onClick={close}>×</button></div>
           <p class="helpnote">{t('a.keys.helpNote')}</p>
           <div class="helplist">

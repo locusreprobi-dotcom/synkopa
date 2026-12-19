@@ -2,6 +2,7 @@
 // When `window.__TAURI_INTERNALS__` is absent (plain browser) the in-browser mock is used.
 import { autoMobile } from '../state/mobile';
 import type { AskService } from '../lib/askLink';
+import type { HostKey } from '../lib/keymap';
 import { Channel, invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { createCommandBackend, toF32 } from './commandBackend';
@@ -513,6 +514,9 @@ export interface Backend {
   /** Tell plugin windows whether the typing keyboard is on: its piano keys then play from a focused plugin window too (`plugin-key`). */
   /** `scale`: the typing keyboard plays the song scale (its middle letter row plays too). */
   pluginTypingKeys(on: boolean, scale?: boolean): Promise<void>;
+  /** The shortcuts moved in Settings → Keyboard that a focused plugin window hands to Synkopa:
+   *  the new keys to take (`take`) and the defaults to leave to the plugin (`drop`). */
+  pluginHostKeys(keys: { take: HostKey[]; drop: HostKey[] }): Promise<void>;
   /** Whether the plugin's own window is open (it may have been closed with its X). */
   pluginEditorOpen(fxId: Id): Promise<boolean>;
   /** What the strip in the header of the plugin window of `fxId` shows (`null`: none); pushed whenever its channel or effect changes. */

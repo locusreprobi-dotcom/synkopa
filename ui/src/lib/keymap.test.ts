@@ -1,7 +1,7 @@
 // Remappable shortcuts (#723): how a press becomes a binding, how a saved table is read back,
 // how a key moves between commands without two sharing one, and what the app's key handler sees.
 import { describe, expect, it } from 'vitest';
-import { bind, bindingOf, comboOf, commandAt, eventAs, isReserved, KEY_COMMANDS, normalizeCombo, parseOverrides, remap, reset, showCombo } from './keymap';
+import { ALIASES, bind, bindingOf, comboOf, commandAt, eventAs, isReserved, KEY_COMMANDS, normalizeCombo, parseOverrides, pluginWindowKeys, remap, reset, showCombo } from './keymap';
 
 const press = (code: string, mods: Partial<Record<'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey', boolean>> = {}, key = '') =>
   ({ code, key, ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, ...mods });
@@ -106,5 +106,37 @@ describe('what the key handler sees', () => {
     expect(eventAs(real, 'Shift+Slash').key).toBe('?');
     expect(eventAs(real, 'Shift+Digit4').code).toBe('Digit4');
     expect(eventAs(real, 'Ctrl+Equal').key).toBe('=');
+  });
+});
+
+describe('review fixes', () => {
+  it('a letter is the letter typed, as the handler reads it (QWERTZ: the key at Y types Z)', () => {
+    expect(comboOf(press('KeyY', { ctrlKey: true }, 'z'))).toBe('Ctrl+KeyZ');
+    expect(comboOf(press('KeyZ', { ctrlKey: true, shiftKey: true }, 'Y'))).toBe('Ctrl+Shift+KeyY');
+    // a non-Latin letter or a non-letter key: the physical key
+    expect(comboOf(press('KeyZ', {}, 'я'))).toBe('KeyZ');
+    expect(comboOf(press('Digit4', { shiftKey: true }, '$'))).toBe('Shift+Digit4');
+    // moving Redo does not take Undo's key from a QWERTZ keyboard
+    const o = bind({}, 'redo', 'Ctrl+KeyU').next;
+    expect(remap(press('KeyY', { ctrlKey: true }, 'z'), o)).toBe('pass');
+    expect(remap(press('KeyZ', { ctrlKey: true }, 'y'), o)).toBe('swallow');
+  });
+  it("a command's second key works while it keeps its default and goes with it when it moves", () => {
+    for (const keys of Object.values(ALIASES)) for (const k of keys) expect(isReserved(k)).toBe(true);
+    const redoShift = press('KeyZ', { ctrlKey: true, shiftKey: true });
+    expect(remap(redoShift, bind({}, 'play', 'KeyK').next)).toBe('pass');
+    expect(remap(redoShift, bind({}, 'redo', null).next)).toBe('swallow');
+    expect(remap(press('Backspace'), bind({}, 'play', 'KeyK').next)).toBe('pass');
+    expect(remap(press('Backspace'), bind({}, 'delete', 'KeyX').next)).toBe('swallow');
+  });
+  it('tells the plugin windows which keys moved', () => {
+    expect(pluginWindowKeys({})).toEqual({ take: [], drop: [] });
+    expect(pluginWindowKeys(bind({}, 'play', 'KeyK').next)).toEqual({
+      take: [{ code: 'KeyK', ctrl: false, shift: false, alt: false }],
+      drop: [{ code: 'Space', ctrl: false, shift: false, alt: false }],
+    });
+    // a cleared command only gives its key back; a command plugin windows do not hand over is left out
+    expect(pluginWindowKeys(bind({}, 'save', null).next)).toEqual({ take: [], drop: [{ code: 'KeyS', ctrl: true, shift: false, alt: false }] });
+    expect(pluginWindowKeys(bind({}, 'undo', 'Ctrl+KeyU').next)).toEqual({ take: [], drop: [] });
   });
 });

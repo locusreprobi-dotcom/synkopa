@@ -441,6 +441,7 @@ fn empty_answer(cmd: &str) -> Option<Value> {
         | "recovery_write"
         | "midi_learn_listen"
         | "plugin_typing_keys"
+        | "plugin_host_keys"
         | "draft_keep" => Value::Null,
         _ => return None,
     })

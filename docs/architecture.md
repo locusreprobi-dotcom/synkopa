@@ -674,8 +674,8 @@ or `wave_lv2::instantiate`. A plugin that does not load (not installed, refused)
   per-monitor DPI on Windows, an accessory `NSApplication` on macOS, a `PollLoop` installed as the
   run loop on Linux) and pumps it between messages, every 4 ms while a window is open. The
   parent's `Plugins::editor` and the header commands (`plugin_editor_rect`, `_show`,
-  `plugin_header_state`, `plugin_typing_keys`) send `Request::Ui` calls (`open`, `close`,
-  `isOpen`, `rect`, `show`, `strip`, `keys`) from the command's thread, never the UI thread; the
+  `plugin_header_state`, `plugin_typing_keys`, `plugin_host_keys`) send `Request::Ui` calls (`open`,
+  `close`, `isOpen`, `rect`, `show`, `strip`, `keys`, `hostKeys`) from the command's thread, never the UI thread; the
   header's clicks come back as unasked `Event` lines and are emitted as the same `plugin-settings`,
   `plugin-pin`, `plugin-key`, `plugin-keys` and `plugin-chan` events (`plugin_header::host_events`).
   Only X11 gets Synkopa's window as owner: a cross-process owner on Windows ties the two input
@@ -758,6 +758,8 @@ elsewhere show live. A knob being dragged keeps its own position until the relea
   (`plugin_typing_keys`), Space, Ctrl+T / H / S and F5–F7, F9 are swallowed and emitted as
   `plugin-key` `{id, code, key, down, shift, ctrl, alt}`, which the UI runs through the main
   window's key handler (same note routing, same shortcuts); every other key reaches the plugin.
+  Shortcuts moved in Settings → Keyboard (`plugin_host_keys`, `keys::HostKeys`) are taken on
+  their new key with exactly its modifiers, and the default they left goes to the plugin.
   A taken press keeps its release, including a system-key release with Alt held. Deactivating
   or destroying the window releases its remaining keys.
   The header's keyboard button (left of the pin) gives the plugin every key; per window tag

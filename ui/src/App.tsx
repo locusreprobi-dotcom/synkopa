@@ -10,7 +10,7 @@ import { be } from './api/backend';
 import { baseName } from './lib/format';
 import { isProjectPath } from './lib/paths';
 import { typingIn } from './lib/keys';
-import { eventAs, remap } from './lib/keymap';
+import { eventAs, pluginWindowKeys, remap } from './lib/keymap';
 import { prefs } from './state/prefs';
 import { projectNewDefault } from './state/startup';
 import { awayZone, releasesFocus } from './lib/focusZone';
@@ -228,7 +228,9 @@ function onKey(e: KeyboardEvent, remapped = false) {
   if (m && !e.shiftKey && !e.altKey && e.code === 'KeyT') { e.preventDefault(); return setTypingOn(!typingOn()); }
   // FL's "Stop sound" (panic): stop, and cut every tail still ringing
   if (m && !e.shiftKey && !e.altKey && e.code === 'KeyH') { e.preventDefault(); return void (U.playing || U.patPlaying ? A.stop().then(() => A.silence()) : A.silence()); }
-  if (typingDown(e, typingTarget)) return;
+  // a key moved onto a command never plays a note: its release would reach the typing keyboard
+  // under the physical key, not the translated one, and leave the note held
+  if (!remapped && typingDown(e, typingTarget)) return;
   if (e.key === 'Escape') {
     if (U.menu) return closeMenu();
     // MIDI learn armed (after the menu: Esc closes the menu first, then the learn)
@@ -423,6 +425,8 @@ export function App() {
   // bindings. ONE watcher in the component body (effects cannot be created inside onMount),
   // so no writer of the field can bypass it and none double-sends
   watch(() => U.selCh, id => { void be().setSelectedChannel(id ?? null).catch(() => {}); });
+  // a moved Play / stop, Save or window key works from a focused plugin window too (#723)
+  watch(() => prefs().keys, keys => { void be().pluginHostKeys(pluginWindowKeys(keys)).catch(() => {}); });
   watch([() => U.midiMaps, () => S.revision, ccLearning], ([open, , parameter]) => maintainTransportLearn(open, !!parameter));
   onMount(() => {
     startMidi();

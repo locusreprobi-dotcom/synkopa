@@ -136,8 +136,30 @@ pub fn takes(code: &str, mods: Mods, typing: bool) -> bool {
     takes_in(code, mods, typing, scale_layout())
 }
 
-/// [`takes`] with the typing keyboard's layout given (`scale`: the song scale layout).
+/// [`takes`] with the typing keyboard's layout given (`scale`: the song scale layout), and the
+/// keys the user moved ([`set_host_keys`]).
 pub fn takes_in(code: &str, mods: Mods, typing: bool, scale: bool) -> bool {
+    let host = HOST_KEYS.lock();
+    takes_with(code, mods, typing, scale, host.as_ref())
+}
+
+/// Shortcuts the user moved in Settings → Keyboard: the new keys of the commands a plugin window
+/// hands over (`take`) and the default keys those commands left (`drop`, the plugin's again).
+/// A key with exactly these modifiers; the typing keyboard's notes come first either way.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct HostKeys {
+    pub take: Vec<(String, Mods)>,
+    pub drop: Vec<(String, Mods)>,
+}
+
+impl HostKeys {
+    fn has(list: &[(String, Mods)], code: &str, mods: Mods) -> bool {
+        list.iter().any(|(c, m)| c == code && m.shift == mods.shift && m.ctrl == mods.ctrl && m.alt == mods.alt)
+    }
+}
+
+/// [`takes_in`] with the moved keys given: pure.
+pub fn takes_with(code: &str, mods: Mods, typing: bool, scale: bool, host: Option<&HostKeys>) -> bool {
     if mods.meta {
         return false;
     }
@@ -146,6 +168,14 @@ pub fn takes_in(code: &str, mods: Mods, typing: bool, scale: bool) -> bool {
     let piano = if scale { SCALE_KEYS.contains(&code) } else { PIANO_KEYS.contains(&code) };
     if typing && plain && (piano || code == "PageUp" || code == "PageDown") {
         return true;
+    }
+    if let Some(h) = host {
+        if HostKeys::has(&h.take, code, mods) {
+            return true;
+        }
+        if HostKeys::has(&h.drop, code, mods) {
+            return false;
+        }
     }
     match code {
         // play / stop
@@ -254,10 +284,29 @@ pub fn code_for_scancode(scan: u32, extended: bool) -> Option<(&'static str, &'s
         return match scan {
             0x49 => Some(("PageUp", "PageUp")),
             0x51 => Some(("PageDown", "PageDown")),
+            // keys a moved shortcut may use ([`HostKeys`])
+            0x47 => Some(("Home", "Home")),
+            0x4F => Some(("End", "End")),
+            0x52 => Some(("Insert", "Insert")),
+            0x53 => Some(("Delete", "Delete")),
             _ => None,
         };
     }
     Some(match scan {
+        0x02 => ("Digit1", "1"),
+        0x05 => ("Digit4", "4"),
+        0x09 => ("Digit8", "8"),
+        0x0C => ("Minus", "-"),
+        0x29 => ("Backquote", "`"),
+        0x2B => ("Backslash", "\\"),
+        0x3B => ("F1", "F1"),
+        0x3C => ("F2", "F2"),
+        0x3D => ("F3", "F3"),
+        0x3E => ("F4", "F4"),
+        0x42 => ("F8", "F8"),
+        0x44 => ("F10", "F10"),
+        0x57 => ("F11", "F11"),
+        0x58 => ("F12", "F12"),
         0x03 => ("Digit2", "2"),
         0x04 => ("Digit3", "3"),
         0x06 => ("Digit5", "5"),
@@ -313,6 +362,24 @@ pub fn code_for_scancode(scan: u32, extended: bool) -> Option<(&'static str, &'s
 /// [`code_for_scancode`]; `None` for the rest.
 pub fn code_for_mac_keycode(code: u16) -> Option<(&'static str, &'static str)> {
     Some(match code {
+        0x12 => ("Digit1", "1"),
+        0x15 => ("Digit4", "4"),
+        0x1C => ("Digit8", "8"),
+        0x1B => ("Minus", "-"),
+        0x32 => ("Backquote", "`"),
+        0x2A => ("Backslash", "\\"),
+        0x7A => ("F1", "F1"),
+        0x78 => ("F2", "F2"),
+        0x63 => ("F3", "F3"),
+        0x76 => ("F4", "F4"),
+        0x64 => ("F8", "F8"),
+        0x6D => ("F10", "F10"),
+        0x67 => ("F11", "F11"),
+        0x6F => ("F12", "F12"),
+        0x73 => ("Home", "Home"),
+        0x77 => ("End", "End"),
+        0x72 => ("Insert", "Insert"),
+        0x75 => ("Delete", "Delete"),
         0x13 => ("Digit2", "2"),
         0x14 => ("Digit3", "3"),
         0x17 => ("Digit5", "5"),
@@ -366,6 +433,17 @@ pub fn code_for_mac_keycode(code: u16) -> Option<(&'static str, &'static str)> {
 }
 
 static TYPING: AtomicBool = AtomicBool::new(false);
+static HOST_KEYS: Mutex<Option<HostKeys>> = Mutex::new(None);
+
+/// The shortcuts the user moved (the UI's Settings → Keyboard), for [`takes`]. Any thread.
+pub fn set_host_keys(keys: HostKeys) {
+    *HOST_KEYS.lock() = Some(keys);
+}
+
+/// The moved shortcuts, as last set (to hand on to a plugin host process).
+pub fn host_keys() -> HostKeys {
+    HOST_KEYS.lock().clone().unwrap_or_default()
+}
 static SCALE_LAYOUT: AtomicBool = AtomicBool::new(false);
 
 /// Whether the typing keyboard plays the song's scale (its middle row are notes too). Any thread.
@@ -586,7 +664,7 @@ mod tests {
         let mac: Vec<_> = (0..0x80).filter_map(code_for_mac_keycode).collect();
         let pc: Vec<_> = (0..0x80)
             .filter_map(|s| code_for_scancode(s, false))
-            .chain([0x49, 0x51].map(|s| code_for_scancode(s, true).unwrap()))
+            .chain([0x49, 0x51, 0x47, 0x4F, 0x52, 0x53].map(|s| code_for_scancode(s, true).unwrap()))
             .collect();
         assert_eq!(mac.len(), pc.len(), "one mac key per PC key, no duplicates");
         for key in &pc {
@@ -596,7 +674,7 @@ mod tests {
         assert_eq!(code_for_mac_keycode(0x31), Some(("Space", " ")));
         assert_eq!(code_for_mac_keycode(0x74), Some(("PageUp", "PageUp")));
         assert_eq!(code_for_mac_keycode(0x38), None, "Shift is not a key Synkopa answers");
-        assert_eq!(code_for_mac_keycode(0x1C), None, "8 is not a piano key");
+        assert_eq!(code_for_mac_keycode(0x24), None, "Return stays the plugin's");
     }
 
     #[test]
@@ -609,5 +687,36 @@ mod tests {
         assert!(!toggle_to_plugin(0xBEEF));
         assert_eq!(seen.get(), (0xBEEF, false));
         assert!(!keys_to_plugin(0xBEEF));
+    }
+
+    #[test]
+    fn moved_shortcuts_are_taken_and_the_keys_they_left_go_to_the_plugin() {
+        let k = Mods::NONE;
+        // Play / stop moved from Space to K, Save cleared
+        let host = HostKeys { take: vec![("KeyK".into(), k)], drop: vec![("Space".into(), k), ("KeyS".into(), Mods::CTRL)] };
+        let h = Some(&host);
+        assert!(takes_with("KeyK", k, false, false, h), "the new key of Play / stop");
+        assert!(!takes_with("KeyK", Mods::CTRL, false, false, h), "only with its own modifiers");
+        assert!(!takes_with("Space", k, false, false, h), "Space is the plugin's again");
+        assert!(!takes_with("KeyS", Mods::CTRL, false, false, h), "Save has no key");
+        assert!(takes_with("KeyS", Mods { shift: true, ..Mods::CTRL }, false, false, h), "Save as keeps Ctrl+Shift+S");
+        assert!(takes_with("F5", k, false, false, h), "the rest as before");
+        assert!(!takes_with("KeyK", Mods { meta: true, ..k }, false, false, h), "the Windows / Cmd key stays the plugin's");
+        // the typing keyboard's notes come first
+        let host = HostKeys { take: vec![], drop: vec![("KeyZ".into(), k)] };
+        assert!(takes_with("KeyZ", k, true, false, Some(&host)));
+        // nothing moved: exactly the defaults
+        assert_eq!(takes_with("Space", k, false, false, None), takes_with("Space", k, false, false, Some(&HostKeys::default())));
+    }
+
+    #[test]
+    fn keys_a_moved_shortcut_may_use_have_codes() {
+        for code in ["Digit1", "Digit4", "Digit8", "Minus", "F1", "F8", "F12", "Backquote", "Backslash"] {
+            assert!((0..0x80).any(|s| code_for_scancode(s, false).is_some_and(|(c, _)| c == code)), "{code} has a scancode");
+            assert!((0..0x80).any(|s| code_for_mac_keycode(s).is_some_and(|(c, _)| c == code)), "{code} has a mac key code");
+        }
+        assert_eq!(code_for_scancode(0x47, true), Some(("Home", "Home")));
+        assert_eq!(code_for_scancode(0x53, true), Some(("Delete", "Delete")));
+        assert_eq!(code_for_mac_keycode(0x75), Some(("Delete", "Delete")));
     }
 }

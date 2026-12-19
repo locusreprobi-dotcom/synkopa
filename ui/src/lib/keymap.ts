@@ -1,6 +1,7 @@
 // Remappable shortcuts (#723): the core transport, editing and view keys a user presses every
-// session. A binding is a physical key (`KeyboardEvent.code`, so it does not move with the layout)
-// with its modifiers, written as text: "Ctrl+Shift+KeyZ", "Space", "F9". The app's key handler
+// session. A binding is a key with its modifiers, written as text: "Ctrl+Shift+KeyZ", "Space",
+// "F9". A letter is the letter the layout types (as the app's handler reads Ctrl+Z: on a German
+// keyboard that is the key labelled Z), every other key is the physical key (`KeyboardEvent.code`). The app's key handler
 // keeps its own rules (which panel has the keyboard, what a key means there); remapping sits in
 // front of it: a key the user bound to a command is handed on as that command's default key, and
 // a command's default key does nothing once the command has moved to another key. So every rule
@@ -78,11 +79,14 @@ const MOD_CODES = /^(Control|Shift|Alt|Meta|OS)(Left|Right)?$/;
 
 type KeyLike = Pick<KeyboardEvent, 'code' | 'key' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey'>;
 
-/** The binding a key press makes ("Ctrl+Shift+KeyZ"); null for a lone modifier. Cmd counts as Ctrl. */
+/** The binding a key press makes ("Ctrl+Shift+KeyZ"); null for a lone modifier. Cmd counts as Ctrl.
+ *  A Latin letter is named by the letter typed, not the key's position, the same way the app's
+ *  handler tells Ctrl+Z from Ctrl+Y: on QWERTZ the key at Y's place is Z, and is Undo, in both. */
 export function comboOf(e: KeyLike): string | null {
   if (!e.code || MOD_CODES.test(e.code)) return null;
   const mods = [(e.ctrlKey || e.metaKey) && 'Ctrl', e.shiftKey && 'Shift', e.altKey && 'Alt'].filter(Boolean);
-  return [...mods, e.code].join('+');
+  const code = typeof e.key === 'string' && /^[a-zA-Z]$/.test(e.key) ? 'Key' + e.key.toUpperCase() : e.code;
+  return [...mods, code].join('+');
 }
 
 /** A saved binding, put in the canonical order (Ctrl, Shift, Alt, key); null when it is not one. */
@@ -146,7 +150,39 @@ export function remap(e: KeyLike, o: KeyOverrides): 'pass' | 'swallow' | { combo
   const mine = commandAt(combo, o);
   if (mine) return mine.def === combo ? 'pass' : { combo: mine.def };
   // a default key nobody has now: its command moved (or has no key)
-  return KEY_COMMANDS.some(c => c.def === combo) ? 'swallow' : 'pass';
+  if (KEY_COMMANDS.some(c => c.def === combo)) return 'swallow';
+  // a second key of a command that moved goes with it (Ctrl+Shift+Z is Redo too, Backspace Delete)
+  const alias = Object.entries(ALIASES).find(([, keys]) => keys.includes(combo));
+  return alias && bindingOf(alias[0], o) !== BY_ID.get(alias[0])?.def ? 'swallow' : 'pass';
+}
+
+/** Second keys the app's handler gives a command besides its default: reserved (they cannot be
+ *  given to another command), working while the command keeps its default key, gone with it. */
+export const ALIASES: Readonly<Record<string, readonly string[]>> = {
+  redo: ['Ctrl+Shift+KeyZ'],
+  delete: ['Backspace'],
+};
+
+/** The commands a focused plugin window hands to Synkopa instead of the plugin (the native
+ *  router's own list, crates/plugin-windows keys.rs `takes`): moved, their new key has to be
+ *  handed over too, and the old one left to the plugin. */
+export const PLUGIN_WINDOW_COMMANDS: readonly string[] = ['play', 'typing', 'panic', 'save', 'saveAs', 'playlist', 'rack', 'roll', 'mixer'];
+export interface HostKey { code: string; ctrl: boolean; shift: boolean; alt: boolean }
+const hostKey = (combo: string): HostKey => {
+  const parts = combo.split('+');
+  return { code: parts[parts.length - 1], ctrl: parts.includes('Ctrl'), shift: parts.includes('Shift'), alt: parts.includes('Alt') };
+};
+/** What the plugin windows' key router must take besides its defaults (`take`: the new keys of
+ *  moved commands) and stop taking (`drop`: the defaults those commands left). */
+export function pluginWindowKeys(o: KeyOverrides): { take: HostKey[]; drop: HostKey[] } {
+  const take: HostKey[] = [], drop: HostKey[] = [];
+  for (const id of PLUGIN_WINDOW_COMMANDS) {
+    const c = BY_ID.get(id), b = bindingOf(id, o);
+    if (!c || b === c.def) continue;
+    drop.push(hostKey(c.def));
+    if (b) take.push(hostKey(b));
+  }
+  return { take, drop };
 }
 
 /** The `key` a layout-free code stands for in the handler's checks (US layout). */

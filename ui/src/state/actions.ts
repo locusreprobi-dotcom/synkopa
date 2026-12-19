@@ -531,7 +531,12 @@ function loadProjViews() { try { return parseViews(localStorage.getItem(PROJ_VIE
 function rememberProjView(path: string) {
   try { localStorage.setItem(PROJ_VIEWS_KEY, JSON.stringify(rememberView(loadProjViews(), path, { pat: U.pat, selCh: U.selCh, start: U.start }))); } catch { /* private window */ }
 }
+/** How many projects were loaded (opened, made new, restored) since the app started: startup
+ *  checks nothing replaced the fresh empty project while it waited (state/startup.ts). */
+let projectLoads = 0;
+export const projectLoadCount = () => projectLoads;
 export function afterProjectLoad() {
+  projectLoads++;
   clearPeaks();
   forgetAuditioned();
   newProjectIdentity();

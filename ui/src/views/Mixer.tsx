@@ -1143,7 +1143,7 @@ function FxChain() {
             {/* the empty slots: "Add effect", then as many more numbered ones as Settings → Mixer
                 slots asks for (#694); each adds an effect at the end of the chain */}
             <For each={emptySlots(ins())}>{i => (
-              <div class={['slot', 'addslot', { more: i > 0 }]} data-empty-slot={i} title={tr('c.mix.addFxTip')} onPointerDown={e => { if (e.button === 0) openFxMenu(e.clientX, e.clientY, ins().id); }}>
+              <div class={['slot', 'addslot', { more: i > 0, numbered: prefs().mixSlots > 0 }]} data-empty-slot={i} title={tr('c.mix.addFxTip')} onPointerDown={e => { if (e.button === 0) openFxMenu(e.clientX, e.clientY, ins().id); }}>
                 <span class="n">{ins().fx.length + 1 + i}</span>
                 <span class="tile addtile"><Icon d={ICONS.plus} /></span>
                 <span style={{ flex: 1, font: '500 12px var(--sans)', color: 'var(--fg2)' }}>{i === 0 ? tr('c.mix.addFxLabel') : ''}</span>

@@ -219,10 +219,17 @@ fn ui(ed: &dyn Editor, call: serde_json::Value) -> Result<serde_json::Value, Str
     use serde_json::Value;
     let tag = call["tag"].as_u64().unwrap_or(0);
     let flag = |k: &str| call[k].as_bool().unwrap_or(false);
+    // the shortcuts the user moved (Settings → Keyboard), when the call brings them
+    let host_keys = || {
+        if let Ok(k) = serde_json::from_value::<crate::plugins::HostKeysDto>(call["hostKeys"].clone()) {
+            wave_plugin_windows::set_host_keys(k.to_keys());
+        }
+    };
     // the typing keyboard is Synkopa's: every call that opens a window brings its state
     let keys = || {
         wave_plugin_windows::set_typing_keyboard(flag("typing"));
         wave_plugin_windows::set_scale_layout(flag("scale"));
+        host_keys();
     };
     match call["op"].as_str().unwrap_or("") {
         "open" => {
@@ -255,7 +262,12 @@ fn ui(ed: &dyn Editor, call: serde_json::Value) -> Result<serde_json::Value, Str
         "close" => ed.close_editor().map(|_| Value::Null),
         "isOpen" => Ok(Value::Bool(ed.is_editor_open())),
         "keys" => {
-            keys();
+            wave_plugin_windows::set_typing_keyboard(flag("typing"));
+            wave_plugin_windows::set_scale_layout(flag("scale"));
+            Ok(Value::Null)
+        }
+        "hostKeys" => {
+            host_keys();
             Ok(Value::Null)
         }
         "rect" => Ok(serde_json::json!(WINDOWS.with(|c| c.get().and_then(|w| w.window_rect(tag))))),

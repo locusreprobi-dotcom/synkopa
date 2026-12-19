@@ -4,6 +4,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const calls: string[] = [];
 const state = { path: null as string | null, dirty: false };
+const ui = { openingProject: false };
+let loads = 0;
+let listFails = false;
+let onRefresh: () => void = () => {};
 const lists = { recent: [] as { path: string; name: string; dir: string; exists: boolean }[], templates: [] as { name: string }[] };
 const prefsNow = { startup: 'empty', defaultTemplate: '' };
 const said: string[] = [];
@@ -13,11 +17,16 @@ vi.mock('./actions', () => ({
   starterCreate: vi.fn(async (id: string, seed: number) => { calls.push(`genre:${id}:${seed}`); return true; }),
   templateNew: vi.fn(async (name: string) => { calls.push(`user:${name}`); return true; }),
   projectOpen: vi.fn(async (path: string) => { calls.push(`open:${path}`); }),
+  projectLoadCount: () => loads,
 }));
 vi.mock('./prefs', () => ({ prefs: () => prefsNow }));
-vi.mock('./recent', () => ({ recent: () => lists.recent, templates: () => lists.templates, refreshRecent: vi.fn(async () => {}) }));
+vi.mock('./recent', () => ({
+  recent: () => lists.recent,
+  listTemplates: vi.fn(async () => { onRefresh(); return listFails ? null : lists.templates; }),
+  refreshRecent: vi.fn(async () => { onRefresh(); }),
+}));
 vi.mock('./store', () => ({ S: state }));
-vi.mock('./ui', () => ({ say: (s: string) => said.push(s) }));
+vi.mock('./ui', () => ({ say: (s: string) => said.push(s), U: ui }));
 
 const { applyStartup, defaultTemplate, projectNewDefault, templatePref } = await import('./startup');
 
@@ -26,6 +35,7 @@ beforeEach(() => {
   Object.assign(state, { path: null, dirty: false });
   Object.assign(prefsNow, { startup: 'empty', defaultTemplate: '' });
   lists.recent = []; lists.templates = [];
+  ui.openingProject = false; loads = 0; listFails = false; onRefresh = () => {};
 });
 
 describe('the default template', () => {
@@ -76,6 +86,28 @@ describe('a start of the app', () => {
     await applyStartup(true); // a crash copy still waits ("later")
     state.dirty = true; await applyStartup(false);
     Object.assign(state, { dirty: false, path: '/opened.wave' }); await applyStartup(false); // the launch opened a file
+    expect(calls).toEqual([]);
+  });
+});
+
+describe('review fixes', () => {
+  it('a template whose folder cannot be listed is still opened by name, not reported gone', async () => {
+    prefsNow.defaultTemplate = 'user:Mine'; listFails = true;
+    await projectNewDefault();
+    expect(calls).toEqual(['user:Mine']);
+    expect(said).toEqual([]);
+  });
+  it('a project the user opens while startup waits stays open', async () => {
+    Object.assign(prefsNow, { startup: 'template', defaultTemplate: 'user:Mine' });
+    lists.templates = [{ name: 'Mine' }];
+    onRefresh = () => { loads++; state.path = '/songs/opened.wave'; }; // the user opened a file meanwhile
+    await applyStartup(false);
+    Object.assign(prefsNow, { startup: 'last' });
+    lists.recent = [{ path: '/songs/last.wave', name: 'last', dir: '/songs', exists: true }];
+    state.path = null; onRefresh = () => { loads++; }; // a new unnamed project counts too
+    await applyStartup(false);
+    onRefresh = () => { ui.openingProject = true; }; // an open still under way
+    await applyStartup(false);
     expect(calls).toEqual([]);
   });
 });

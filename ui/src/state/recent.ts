@@ -9,8 +9,14 @@ const [drafts, setDrafts] = createSignal<RecentDraft[]>([]);
 const [templates, setTemplates] = createSignal<ProjectTemplate[]>([]);
 export { recent, drafts, templates };
 
+/** The user's templates, read again: the list, or null when it could not be read (the last list
+ *  stays shown). A template can still open by name when its folder cannot be listed. */
+export async function listTemplates(): Promise<ProjectTemplate[] | null> {
+  try { const l = await be().templateList(); setTemplates(l); return l; } catch { return null; }
+}
+
 export async function refreshRecent() {
-  try { setTemplates(await be().templateList()); } catch { /* keep the last list */ }
+  await listTemplates();
   try { setDrafts(await be().draftList()); } catch { /* keep the last list */ }
   try { setRecent(await be().recentProjects()); } catch { /* the list is a convenience: keep the last one shown */ }
 }

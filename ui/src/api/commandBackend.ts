@@ -246,6 +246,7 @@ export function createCommandBackend({ invoke, listen }: CommandTransport, platf
     storeOpen: (id, which) => invoke('store_open', { id, which }),
     pluginEditor: (fxId, open, label, pinned, keysToPlugin) => invoke('plugin_editor', { fxId, open, title: label?.title, subtitle: label?.subtitle, pinned, keysToPlugin }),
     pluginTypingKeys: (on, scale) => invoke('plugin_typing_keys', { on, scale: scale ?? false }),
+    pluginHostKeys: keys => invoke('plugin_host_keys', { keys }),
     pluginEditorOpen: fxId => invoke('plugin_editor_open', { fxId }),
     pluginHeaderState: (fxId, state) => invoke('plugin_header_state', { fxId, state }),
     pluginEditorRect: fxId => invoke('plugin_editor_rect', { fxId }),

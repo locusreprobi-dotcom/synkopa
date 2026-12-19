@@ -210,4 +210,22 @@ describe('plugin windows (FL wrapper)', () => {
     expect(mock.editorKeysToPlugin(fx.id)).toBeUndefined();
     await vi.waitFor(() => expect(got).toEqual(['+Space', '-Space', '+KeyZ', '-KeyZ', '+KeyA', '-KeyA', '+KeyQ', '-KeyQ', '+KeyX', '-KeyX']));
   });
+  it('a shortcut moved in Settings → Keyboard is taken from a plugin window, and the key it left is the plugin\'s (keys.rs HostKeys)', async () => {
+    const m = insert();
+    A.addPlugin(m.id, vst3('Vitalium'));
+    await sync();
+    const fx = store.S.project.inserts.find(x => x.id === m.id)!.fx.at(-1)!;
+    await vi.waitFor(() => expect(pw.editorOpen(fx.id)).toBe(true));
+    await mock.pluginTypingKeys(false);
+    // Play / stop moved from Space to K
+    await mock.pluginHostKeys({ take: [{ code: 'KeyK', ctrl: false, shift: false, alt: false }], drop: [{ code: 'Space', ctrl: false, shift: false, alt: false }] });
+    expect(mock.pluginWindowKey(fx.id, 'Space', true)).toBe(false);
+    expect(mock.pluginWindowKey(fx.id, 'KeyK', true, { ctrl: true })).toBe(false);
+    expect(mock.pluginWindowKey(fx.id, 'KeyK', true)).toBe(true);
+    expect(mock.pluginWindowKey(fx.id, 'KeyK', false)).toBe(true);
+    // back to the defaults
+    await mock.pluginHostKeys({ take: [], drop: [] });
+    expect(mock.pluginWindowKey(fx.id, 'KeyK', true)).toBe(false);
+    expect(mock.pluginWindowKey(fx.id, 'Space', true)).toBe(true);
+  });
 });
