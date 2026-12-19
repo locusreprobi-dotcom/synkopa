@@ -25,6 +25,7 @@ import { isMobile } from './state/mobile';
 import { langReady, t } from './lib/i18n';
 import { loadStdLib } from './state/library';
 import { offerRecovery, projectOpen } from './state/actions';
+import { applyStartup } from './state/startup';
 
 import { installSelectPopups } from './ui/SelectPopup';
 import { install as installModals } from './ui/modal';
@@ -80,6 +81,9 @@ async function boot() {
       if (offerStartupRecovery) {
         offerStartupRecovery = false;
         await offerRecovery();
+        // then what Settings → Startup names (#694), over the fresh empty project only: not after
+        // a launch that opened a file, nor while a crash copy still waits ("later")
+        if (!paths.length) await applyStartup(await be.recoveryList().then(l => l.length > 0, () => true));
       }
     }).catch(e => console.error('[wave] project open request:', e));
   };

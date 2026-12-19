@@ -13,7 +13,10 @@ import { S } from '../state/store';
 import { say, setU, U } from '../state/ui';
 import './Settings.css';
 import { SettingsHeading } from './SettingsHeading';
-import { prefs, resetPrefs, setPref, UI_SCALES } from '../state/prefs';
+import { KeyboardSection } from './SettingsKeys';
+import { templates, refreshRecent } from '../state/recent';
+import { STYLES } from '../state/starter';
+import { MIX_SLOT_CHOICES, prefs, resetPrefs, setPref, STARTUP_CHOICES, UI_SCALES, type StartupChoice } from '../state/prefs';
 import { BackdropPicker } from './BackdropPicker';
 import { RACK_SPACINGS, type RackSpacing } from '../state/pattern';
 import { setTheme, THEMES, themeMode, themeName, type ThemeDef } from '../ui/theme';
@@ -41,7 +44,7 @@ function SettingsDialog() {
   const [err, setErr] = createSignal<string | null>(null);
   // the request itself is taken by the effect below (no write while rendering)
   // the browser demo has no devices, plugins or updates of its own: only its preferences
-  const tabs = isWebDemo() ? TABS.filter(x => x.id === 'general' || x.id === 'look') : TABS;
+  const tabs = isWebDemo() ? TABS.filter(x => x.id === 'general' || x.id === 'look' || x.id === 'keys') : TABS;
   const shown = (x: Tab) => tabs.some(d => d.id === x);
   if (audioTabRequested() && shown('audio')) lastTab = 'audio';
   const [tab, setTab] = createSignal<Tab>(shown(lastTab) ? lastTab : 'general');
@@ -108,6 +111,7 @@ function SettingsDialog() {
           <Show when={tab()} keyed>{_tab => <div class="setpane" role="tabpanel" aria-label={t(cur().label)} tabindex="0">
             <Show when={tab() === 'general'}><GeneralSection /></Show>
             <Show when={tab() === 'look'}><LookSection /></Show>
+            <Show when={tab() === 'keys'}><KeyboardSection /></Show>
             <Show when={tab() === 'updates'}><UpdatesSettings OnOff={OnOff} /></Show>
             <Show when={tab() === 'audio'}>
         <Show when={st()} fallback={<span class="note"><DemoMessage text={err() ?? t('d.set.loading')} /></span>}>
@@ -215,13 +219,14 @@ function SettingsDialog() {
   );
 }
 
-type Tab = 'general' | 'look' | 'audio' | 'midi' | 'updates' | 'plugins';
+type Tab = 'general' | 'look' | 'keys' | 'audio' | 'midi' | 'updates' | 'plugins';
 interface TabDef { id: Tab; label: TranslationKey; desc: TranslationKey; icon: string }
 const TABS: TabDef[] = [
   { id: 'general', label: 'd.set.tab.general', desc: 'd.set.tab.general.desc', icon: 'M4 6h9 M17 6h3 M4 12h3 M11 12h9 M4 18h11 M19 18h1 M15 4v4 M9 10v4 M17 16v4' },
   { id: 'look', label: 'd.set.tab.look', desc: 'd.set.tab.look.desc', icon: 'M12 3a9 9 0 1 0 0 18c1.1 0 1.8-.8 1.8-1.8 0-.5-.2-.9-.5-1.2-.3-.3-.5-.8-.5-1.3 0-1 .8-1.8 1.8-1.8H17a4 4 0 0 0 4-4C21 6.6 17 3 12 3z M7.5 11.5h.01 M10 7.5h.01 M14.5 7.5h.01 M17 11h.01' },
   { id: 'audio', label: 'd.set.tab.audio', desc: 'd.set.tab.audio.desc', icon: 'M4 9h4l5-4v14l-5-4H4z M16.5 8.5a5 5 0 0 1 0 7 M19.5 5.5a9 9 0 0 1 0 13' },
   { id: 'midi', label: 'd.set.tab.midi', desc: 'd.set.tab.midi.desc', icon: 'M3 5h18v14H3z M8 5v8 M12 5v8 M16 5v8 M3 13h18' },
+  { id: 'keys', label: 'd.set.tab.keys', desc: 'd.set.tab.keys.desc', icon: 'M3 6h18v12H3z M7 10h.01 M11 10h.01 M15 10h.01 M7 14h10' },
   { id: 'plugins', label: 'd.ps.tab', desc: 'd.ps.desc', icon: 'M8 3v5 M16 3v5 M6 8h12v3a6 6 0 0 1-12 0z M12 17v4' },
   { id: 'updates', label: 'd.upd.sec', desc: 'd.set.tab.updates.desc', icon: 'M20 12a8 8 0 1 1-2.35-5.65 M20 4v5h-5 M12 8v4l2.5 2.5' },
 ];
@@ -250,6 +255,10 @@ function GeneralSection() {
   let language: HTMLSelectElement | undefined;
   let autosave: HTMLSelectElement | undefined;
   let clock: HTMLSelectElement | undefined;
+  let startup: HTMLSelectElement | undefined, template: HTMLSelectElement | undefined, slots: HTMLSelectElement | undefined;
+  // the user's templates, for the default template; one that was chosen and is gone is still shown, marked
+  onMount(() => { if (!isWebDemo()) void refreshRecent(); });
+  const goneTemplate = () => { const v = prefs().defaultTemplate; if (!v.startsWith('user:')) return null; const n = v.slice(5); return templates().some(r => r.name === n) ? null : n; };
   // off until the saved choice arrives; a failed save puts the switch back
   const [noCert, setNoCert] = createSignal(false);
   onMount(() => { if (!isWebDemo()) be().netIgnoreCertErrors().then(setNoCert).catch(() => {}); });
@@ -277,6 +286,33 @@ function GeneralSection() {
           <select class="sel setchoice" aria-label={t('d.set.autosave')} ref={autosave}
             value={kept(autosave, String(prefs().autosaveMin))} onChange={e => setPref('autosaveMin', Number(e.currentTarget.value))}>
             <For each={AUTOSAVE}>{m => <option value={String(m)}>{m ? t('d.set.min', { n: m }) : t('d.set.off')}</option>}</For>
+          </select>
+        </Row>
+        <Row label={t('d.set.startup')} desc={t('d.set.startup.tip')}>
+          <select class="sel setchoice" aria-label={t('d.set.startup')} ref={startup}
+            value={kept(startup, prefs().startup)} onChange={e => setPref('startup', e.currentTarget.value as StartupChoice)}>
+            <For each={STARTUP_CHOICES}>{c => <option value={c}>{t(`d.set.startup.${c}`)}</option>}</For>
+          </select>
+        </Row>
+        <Row label={t('d.set.template')} desc={t('d.set.template.tip')}>
+          <select class="sel setchoice" aria-label={t('d.set.template')} ref={template}
+            value={kept(template, prefs().defaultTemplate)} onChange={e => setPref('defaultTemplate', e.currentTarget.value)}>
+            <option value="">{t('d.set.template.empty')}</option>
+            <optgroup label={t('d.set.template.factory')}>
+              <For each={STYLES}>{st => <option value={'genre:' + st.id}>{t(`d.starter.${st.id}`)}</option>}</For>
+            </optgroup>
+            <Show when={templates().length || goneTemplate()}>
+              <optgroup label={t('d.set.template.mine')}>
+                <For each={templates()}>{r => <option value={'user:' + r.name}>{r.name}</option>}</For>
+                <Show when={goneTemplate()}>{n => <option value={'user:' + n()}>{t('d.set.template.gone', { name: n() })}</option>}</Show>
+              </optgroup>
+            </Show>
+          </select>
+        </Row>
+        <Row label={t('d.set.mixSlots')} desc={t('d.set.mixSlots.tip')}>
+          <select class="sel setchoice" aria-label={t('d.set.mixSlots')} ref={slots}
+            value={kept(slots, String(prefs().mixSlots))} onChange={e => setPref('mixSlots', Number(e.currentTarget.value))}>
+            <For each={MIX_SLOT_CHOICES}>{n => <option value={String(n)}>{n ? t('d.set.mixSlots.n', { n }) : t('d.set.mixSlots.auto')}</option>}</For>
           </select>
         </Row>
         <Row label={t('d.set.clockFormat')}>

@@ -16,6 +16,8 @@ import { lang, t, type TranslationKey } from '../lib/i18n';
 import { scaleText, setTypingLayout, setTypingOn, typingBase, typingHeld, typingLayout, typingOn, typingQ, typingZ } from '../state/typingKeys';
 import { noteName } from '../lib/pitch';
 import { prefs, setPref, UI_SCALES } from '../state/prefs';
+import { bindingOf, showCombo } from '../lib/keymap';
+import { projectNewDefault } from '../state/startup';
 import { tempoLaneMenuItem } from '../state/tempoLaneView';
 import { createMemo, For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
@@ -64,6 +66,9 @@ import { PosReadout, PreviewLine, SongPos } from './ToolbarParts';
 import { shownPreview } from '../state/previewWave';
 import { ChipBoundary, DialogBoundary } from '../ui/PanelBoundary';
 import { modal } from '../ui/modal';
+
+/** A command's key as Settings → Keyboard has it now (#723), for the menus. */
+const kb = (id: string) => showCombo(bindingOf(id, prefs().keys));
 
 export const TOOLS: [Tool, string, TranslationKey][] = [
   ['draw', 'P', 'a.tb.toolDraw'], ['paint', 'B', 'a.tb.toolPaint'], ['erase', 'D', 'a.tb.toolErase'], ['mute', 'T', 'a.tb.toolMute'], ['slip', 'S', 'a.tb.toolSlip'], ['slice', 'C', 'a.tb.toolSlice'], ['select', 'E', 'a.tb.toolSelect'],
@@ -267,7 +272,7 @@ export function Toolbar() {
       { t: 'item', label: t('a.tb.recAutoLatch'), title: t('a.tb.recAutoLatchTip'), disabled: !T().recAutomation, checked: T().recAutoLatch, act: () => void A.setRecAutoLatch(!T().recAutoLatch) },
       { t: 'sep' },
       { t: 'sub', label: t('a.tb.recQuantize'), items: A.REC_QUANTIZE.map(q => ({ t: 'item' as const, label: t(q.label), checked: T().recQuantize === q.beats, act: () => void A.setRecQuantize(q.beats) })) },
-      { t: 'item', label: t('a.tb.recTyping'), kbd: 'Ctrl+T', title: t('a.tb.typOff'), checked: typingOn(), act: () => setTypingOn(!typingOn()) },
+      { t: 'item', label: t('a.tb.recTyping'), kbd: kb('typing'), title: t('a.tb.typOff'), checked: typingOn(), act: () => setTypingOn(!typingOn()) },
     ]);
   };
   // FL: right-click on the typing keyboard switch chooses its layout
@@ -278,7 +283,7 @@ export function Toolbar() {
       { t: 'item', label: t('a.tb.typPiano'), title: t('a.tb.typPianoTip'), checked: typingLayout() === 'piano', act: () => setTypingLayout('piano') },
       { t: 'item', label: t('a.tb.typScale'), title: t('a.tb.typScaleTip'), checked: typingLayout() === 'scale', act: () => setTypingLayout('scale') },
       { t: 'sep' },
-      { t: 'item', label: t('a.tb.recTyping'), kbd: 'Ctrl+T', checked: typingOn(), act: () => setTypingOn(!typingOn()) },
+      { t: 'item', label: t('a.tb.recTyping'), kbd: kb('typing'), checked: typingOn(), act: () => setTypingOn(!typingOn()) },
     ]);
   };
   const bpmMenu = (e: MouseEvent) => {
@@ -630,9 +635,9 @@ function MenuBar() {
   };
   const menus: [TranslationKey, () => MenuItem[]][] = [
     ['a.mn.file', () => [
-      { t: 'item', label: t('a.mn.new'), glyph: G.new, kbd: 'Ctrl+Shift+N', disabled: U.openingProject, act: () => void A.projectNew() },
+      { t: 'item', label: t('a.mn.new'), glyph: G.new, kbd: kb('newProject'), disabled: U.openingProject, act: () => void projectNewDefault() },
       { t: 'item', label: t('a.mn.newProject'), glyph: G.new, title: t('a.mn.newProjectTip'), disabled: U.openingProject, act: () => openNewProject() },
-      { t: 'item', label: t('a.mn.open'), glyph: G.open, kbd: 'Ctrl+O', disabled: U.openingProject, act: () => void A.projectOpen() },
+      { t: 'item', label: t('a.mn.open'), glyph: G.open, kbd: kb('open'), disabled: U.openingProject, act: () => void A.projectOpen() },
       { t: 'sub', label: t('a.mn.openRecent'), glyph: G.open, items: [
         ...recentItems(),
         { t: 'sep' },
@@ -641,8 +646,8 @@ function MenuBar() {
         { t: 'item', label: 'OBSIDIAN 2093', title: t('a.mn.openDemoTip'), disabled: U.openingProject, act: () => void A.projectNew('obsidian') },
       ] },
       { t: 'sep' },
-      { t: 'item', label: t('a.mn.save'), glyph: G.save, kbd: 'Ctrl+S', act: () => void A.projectSave(false) },
-      { t: 'item', label: t('a.mn.saveAs'), glyph: G.saveAs, kbd: 'Ctrl+Shift+S', act: () => void A.projectSave(true) },
+      { t: 'item', label: t('a.mn.save'), glyph: G.save, kbd: kb('save'), act: () => void A.projectSave(false) },
+      { t: 'item', label: t('a.mn.saveAs'), glyph: G.saveAs, kbd: kb('saveAs'), act: () => void A.projectSave(true) },
       { t: 'item', label: t('a.mn.saveVersion'), glyph: G.saveAs, kbd: 'Ctrl+N', title: t('a.mn.saveVersionTip'), act: () => void A.projectSave(false, true) },
       { t: 'item', label: t('a.mn.saveTemplate'), glyph: G.saveAs, title: t('a.mn.saveTemplateTip'), act: () => {
         // the name prompt opens just below the menu bar (the menu itself is gone by now)
@@ -656,7 +661,7 @@ function MenuBar() {
         { t: 'item', label: t('a.mn.iXml'), act: () => void A.musicxmlImport() },
       ] },
       { t: 'sub', label: t('a.mn.exportSub'), glyph: G.export, items: [
-        { t: 'item', label: t('a.mn.xAudio'), kbd: 'Ctrl+Shift+R', act: () => setU('exportOpen', true) },
+        { t: 'item', label: t('a.mn.xAudio'), kbd: kb('export'), act: () => setU('exportOpen', true) },
         { t: 'item', label: t('a.mn.xVideo'), title: t('a.mn.exportVideoTip'), act: () => setU('videoExportOpen', true) },
         { t: 'item', label: t('a.mn.xMidi'), disabled: !S.project.clips.some(c => c.kind === 'pat' && !c.muted), act: () => void A.midiExport() },
         { t: 'item', label: t('a.mn.xZip'), disabled: U.projectZipBusy || U.openingProject, act: () => void A.projectExportZip() },
@@ -671,18 +676,18 @@ function MenuBar() {
       ...(win ? [{ t: 'sep' } as MenuItem, { t: 'item', label: t('a.mn.exit'), glyph: G.exit, kbd: 'Alt+F4', act: () => void win.close() } as MenuItem] : []),
     ]],
     ['a.mn.edit', () => [
-      { t: 'item', label: S.undoLabel ? `${t('a.mn.undo')}: ${stepName(S.undoLabel)}` : t('a.mn.undo'), title: S.undoLabel ?? undefined, glyph: G.undo, kbd: 'Ctrl+Z', disabled: !S.canUndo, act: () => void A.undo() },
-      { t: 'item', label: S.redoLabel ? `${t('a.mn.redo')}: ${stepName(S.redoLabel)}` : t('a.mn.redo'), title: S.redoLabel ?? undefined, glyph: G.redo, kbd: 'Ctrl+Y', disabled: !S.canRedo, act: () => void A.redo() },
+      { t: 'item', label: S.undoLabel ? `${t('a.mn.undo')}: ${stepName(S.undoLabel)}` : t('a.mn.undo'), title: S.undoLabel ?? undefined, glyph: G.undo, kbd: kb('undo'), disabled: !S.canUndo, act: () => void A.undo() },
+      { t: 'item', label: S.redoLabel ? `${t('a.mn.redo')}: ${stepName(S.redoLabel)}` : t('a.mn.redo'), title: S.redoLabel ?? undefined, glyph: G.redo, kbd: kb('redo'), disabled: !S.canRedo, act: () => void A.redo() },
       { t: 'item', label: t('a.mn.undoHistory'), glyph: G.history, title: t('a.mn.undoHistoryTip'), act: toggleHistory },
       { t: 'sep' },
-      { t: 'item', label: t('a.mn.cut'), glyph: G.cut, kbd: 'Ctrl+X', disabled: none(), act: A.cut },
-      { t: 'item', label: t('a.mn.copy'), glyph: G.copy, kbd: 'Ctrl+C', disabled: none(), act: A.copy },
-      { t: 'item', label: t('a.mn.paste'), glyph: G.paste, kbd: 'Ctrl+V', disabled: !A.hasClipboard(), act: () => A.paste() },
-      { t: 'item', label: t('a.mn.dup'), glyph: G.dup, kbd: 'Ctrl+B', disabled: none(), act: A.duplicate },
+      { t: 'item', label: t('a.mn.cut'), glyph: G.cut, kbd: kb('cut'), disabled: none(), act: A.cut },
+      { t: 'item', label: t('a.mn.copy'), glyph: G.copy, kbd: kb('copy'), disabled: none(), act: A.copy },
+      { t: 'item', label: t('a.mn.paste'), glyph: G.paste, kbd: kb('paste'), disabled: !A.hasClipboard(), act: () => A.paste() },
+      { t: 'item', label: t('a.mn.dup'), glyph: G.dup, kbd: kb('duplicate'), disabled: none(), act: A.duplicate },
       { t: 'item', label: t('a.pl.merge'), kbd: 'Ctrl+G', disabled: A.selPatClipCount() < 2, title: A.selPatClipCount() < 2 ? t('a.pl.mergeNeedTwo') : t('a.pl.mergeTip'), act: A.mergePatternClips },
-      { t: 'item', label: t('a.mn.del'), glyph: G.del, kbd: 'Del', disabled: none(), act: () => A.delIds([...U.sel]) },
+      { t: 'item', label: t('a.mn.del'), glyph: G.del, kbd: kb('delete'), disabled: none(), act: () => A.delIds([...U.sel]) },
       { t: 'sep' },
-      { t: 'item', label: t('a.mn.selAll'), glyph: G.selAll, kbd: 'Ctrl+A', disabled: !S.project.clips.length, act: A.selectAll },
+      { t: 'item', label: t('a.mn.selAll'), glyph: G.selAll, kbd: kb('selectAll'), disabled: !S.project.clips.length, act: A.selectAll },
       { t: 'sep' },
       { t: 'item', label: t('a.pl.smartTracks'), title: t('a.pl.smartTracksTip'), act: () => A.smartOrganizeTracks() },
       { t: 'sub', label: t('a.mk.menu'), items: markerItems() },
@@ -692,11 +697,11 @@ function MenuBar() {
     ['a.mn.view', () => [
       { t: 'item', label: t('a.mn.browser'), glyph: panels.browser, kbd: 'Alt+F8', checked: U.pickOpen, act: () => setU('pickOpen', !U.pickOpen) },
       { t: 'item', label: t('a.mn.playlist'), glyph: panels.playlist, checked: U.playlistOpen && !U.mixView, act: togglePlaylist },
-      { t: 'item', label: t('a.mn.mixer'), glyph: panels.mixer, kbd: 'F9', checked: !U.mixMin, act: toggleMixer },
+      { t: 'item', label: t('a.mn.mixer'), glyph: panels.mixer, kbd: kb('mixer'), checked: !U.mixMin, act: toggleMixer },
       { t: 'item', label: t('a.mn.history'), glyph: panels.history, checked: U.historyOpen, act: toggleHistory },
       { t: 'item', label: t('a.mn.mixMax'), checked: U.mixView, title: t('a.mn.mixMaxTip'), act: toggleMixView },
-      { t: 'item', label: t('a.mn.rack'), glyph: panels.rack, kbd: 'F6', checked: !!U.rackWin, act: toggleRackShown },
-      { t: 'item', label: t('a.mn.roll'), glyph: panels.roll, kbd: 'F7', checked: !!U.rollWin, act: toggleRollShown },
+      { t: 'item', label: t('a.mn.rack'), glyph: panels.rack, kbd: kb('rack'), checked: !!U.rackWin, act: toggleRackShown },
+      { t: 'item', label: t('a.mn.roll'), glyph: panels.roll, kbd: kb('roll'), checked: !!U.rollWin, act: toggleRollShown },
       { t: 'sub', label: t('a.mn.layout'), glyph: panels.windows, items: [
         { t: 'sec', label: t('a.mn.rack') }, ...dockMenu('rack'),
         { t: 'sec', label: t('a.mn.roll') }, ...dockMenu('roll'),
@@ -705,19 +710,19 @@ function MenuBar() {
         { t: 'sep' },
         { t: 'item', label: t('a.mn.layoutReset'), title: t('a.mn.layoutResetTip'), act: resetLayout },
       ] },
-      { t: 'item', label: t(anyTucked() ? 'a.mn.winsShow' : 'a.mn.winsHide'), glyph: panels.windows, kbd: 'F5', disabled: !wins(), act: () => (anyTucked() ? A.showPlugs() : A.playlistFront()) },
+      { t: 'item', label: t(anyTucked() ? 'a.mn.winsShow' : 'a.mn.winsHide'), glyph: panels.windows, kbd: kb('playlist'), disabled: !wins(), act: () => (anyTucked() ? A.showPlugs() : A.playlistFront()) },
       { t: 'item', label: t('d.neb.menu'), glyph: G.findSound, title: t('d.neb.menuTip'), act: () => void openNebula() },
       { t: 'sep' },
       // the transport toggles the toolbar hides first on a narrow window
-      { t: 'item', label: t('a.mn.metro'), kbd: 'Ctrl+M', checked: S.transport.metro, act: () => void A.setTransportFlag('metro', !S.transport.metro) },
+      { t: 'item', label: t('a.mn.metro'), kbd: kb('metronome'), checked: S.transport.metro, act: () => void A.setTransportFlag('metro', !S.transport.metro) },
       { t: 'item', label: t('a.mn.countIn'), checked: S.transport.countIn, act: () => void A.setTransportFlag('countIn', !S.transport.countIn) },
       { t: 'item', label: t('a.mn.monitor'), checked: S.transport.monitor, act: A.toggleMonitor },
       { t: 'item', label: t('a.mn.typing'), checked: typingOn(), act: () => setTypingOn(!typingOn()) },
       { t: 'sep' },
-      { t: 'item', label: t('a.mn.follow'), kbd: 'F', checked: U.follow, act: () => setU('follow', !U.follow) },
+      { t: 'item', label: t('a.mn.follow'), kbd: kb('follow'), checked: U.follow, act: () => setU('follow', !U.follow) },
       tempoLaneMenuItem(),
-      { t: 'item', label: t('a.mn.zoomIn'), glyph: G.zoomIn, kbd: 'Ctrl+=', act: () => A.zoomAt(1.25) },
-      { t: 'item', label: t('a.mn.zoomOut'), glyph: G.zoomOut, kbd: 'Ctrl+−', act: () => A.zoomAt(0.8) },
+      { t: 'item', label: t('a.mn.zoomIn'), glyph: G.zoomIn, kbd: kb('zoomIn'), act: () => A.zoomAt(1.25) },
+      { t: 'item', label: t('a.mn.zoomOut'), glyph: G.zoomOut, kbd: kb('zoomOut'), act: () => A.zoomAt(0.8) },
       { t: 'sep' },
       { t: 'item', label: t('a.mn.fullscreen'), kbd: 'F11', checked: isFullscreen(), act: () => void toggleFullscreen() },
       // the whole interface's zoom, with its value in view: the same setting as Settings → Look
@@ -728,8 +733,8 @@ function MenuBar() {
     ['a.mn.help', () => [
       { t: 'item', label: t('a.mn.docs'), glyph: G.docs, act: () => void be().openDocs().catch(e => notify(t('a.mn.docsFailed', { error: String(e) }))) },
       { t: 'item', label: t('d.ask.button'), glyph: G.ask, kbd: 'F1', act: () => void askChatGPT() },
-      { t: 'item', label: t('a.cmd.title'), glyph: G.shortcuts, kbd: 'Ctrl+K', act: () => setPaletteOpen(true) },
-      { t: 'item', label: t('a.mn.shortcuts'), glyph: G.shortcuts, kbd: '?', act: () => setU('help', true) },
+      { t: 'item', label: t('a.cmd.title'), glyph: G.shortcuts, kbd: kb('palette'), act: () => setPaletteOpen(true) },
+      { t: 'item', label: t('a.mn.shortcuts'), glyph: G.shortcuts, kbd: kb('help'), act: () => setU('help', true) },
       { t: 'sep' },
       { t: 'item', label: t('g.menu'), glyph: G.whatsNew, act: () => openGuide() },
       { t: 'item', label: t('a.mn.updates'), glyph: G.updates, act: () => void checkUpdates() },
@@ -947,6 +952,7 @@ export function Help() {
           <div class="hd"><span>{t('a.tb.helpTitle')}</span>
             <button class="chip helpcmd" onClick={() => { close(); setPaletteOpen(true); }}>{t('a.cmd.title')}<kbd>Ctrl K</kbd></button>
             <button aria-label={t('a.tb.close')} onClick={close}>×</button></div>
+          <p class="helpnote">{t('a.keys.helpNote')}</p>
           <div class="helplist">
             <For each={shortcuts()}>
               {([a, k]) => <div class="sc"><span class="a">{a}</span><span class="k">{k.split(' · ').map(x => <KeyCombo k={x} />)}</span></div>}

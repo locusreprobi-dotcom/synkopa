@@ -102,3 +102,17 @@
 .plugin-art { display: inline-grid; place-items: center; flex: none; }
 .plugin-name { min-width: 0; }
 .plugin-format { margin-left: auto; font: 11px var(--mono); color: var(--fg3); }
+
+/* Settings → Keyboard (#723) */
+.setkeys { display: flex; flex-direction: column; gap: 14px; }
+.setkeyshint { margin: 0; font: 12.5px/1.5 var(--sans); color: var(--fg3); }
+.setkeysgrp h3 { margin: 0 0 6px; font: 600 11px var(--sans); letter-spacing: .06em; text-transform: uppercase; color: var(--fg3); }
+.setkeyrow { display: grid; grid-template-columns: 1fr minmax(150px, auto) auto; align-items: center; gap: 10px; padding: 5px 0; border-bottom: 1px solid var(--line); }
+.setkeyname { font: 13px var(--sans); color: var(--fg); display: flex; align-items: baseline; gap: 8px; }
+.setkeyname small { font: 11px var(--sans); color: var(--blue); }
+.setkeybtn { height: 28px; min-width: 150px; padding: 0 12px; border-radius: 6px; border: 1px solid var(--line2); background: var(--bg1); color: var(--fg-hi); font: 12px var(--mono); cursor: pointer; text-align: center; }
+.setkeybtn:hover { border-color: var(--line3); }
+.setkeybtn.none { color: var(--fg4); font-family: var(--sans); }
+.setkeybtn.listen { border-color: var(--blue); color: var(--blue-hi); box-shadow: 0 0 0 2px color-mix(in srgb, var(--blue) 30%, transparent); font-family: var(--sans); }
+.setkeysfoot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 4px; }
+.setkeysnote { font: 12.5px var(--sans); color: var(--fg2); min-height: 1em; }

@@ -18,6 +18,11 @@ import { askChatGPT } from './Ask';
 import { patItems } from './patternShared';
 import { DialogBoundary } from '../ui/PanelBoundary';
 import { modal } from '../ui/modal';
+import { prefs } from '../state/prefs';
+import { bindingOf, showCombo } from '../lib/keymap';
+
+/** A command's key as Settings → Keyboard has it now (#723). */
+const kb = (id: string) => showCombo(bindingOf(id, prefs().keys));
 
 type MenuSource = [TranslationKey, () => MenuItem[]][];
 let source: MenuSource = [];
@@ -26,6 +31,7 @@ export const setCommandMenus = (m: MenuSource) => { source = m; };
 export const [paletteOpen, setPaletteOpen] = createSignal(false);
 
 /** `menu`: the app menu it is in (or the context section); `sub`: the submenu path inside it, if any. */
+
 interface Cmd { danger?: boolean; menu: string; sub: string; label: string; glyph: MenuGlyph | null; kbd?: string; disabled?: boolean; act: () => void }
 
 function flatten(items: MenuItem[], menu: string, sub: string, out: Cmd[]) {
@@ -51,12 +57,12 @@ export function Palette() {
   function context(): [string, string, MenuItem[]][] {
     const out: [string, string, MenuItem[]][] = [];
     if (U.sel.length) out.push([t('a.cmd.ctxSel', { n: U.sel.length }), 'var(--blue)', [
-      { t: 'item', label: t('a.mn.copy'), kbd: 'Ctrl+C', act: () => void A.copy() },
-      { t: 'item', label: t('a.mn.cut'), kbd: 'Ctrl+X', act: () => void A.cut() },
+      { t: 'item', label: t('a.mn.copy'), kbd: kb('copy'), act: () => void A.copy() },
+      { t: 'item', label: t('a.mn.cut'), kbd: kb('cut'), act: () => void A.cut() },
       { t: 'item', label: t('a.cmd.muteSel'), kbd: 'Alt+M', act: () => void A.toggleMuteSel() },
       { t: 'item', label: t('a.pl.merge'), kbd: 'Ctrl+G', disabled: A.selPatClipCount() < 2, title: A.selPatClipCount() < 2 ? t('a.pl.mergeNeedTwo') : t('a.pl.mergeTip'), act: () => void A.mergePatternClips() },
-      { t: 'item', label: t('a.cmd.deselect'), kbd: 'Ctrl+D', act: () => setU('sel', []) },
-      { t: 'item', label: t('a.mn.del'), kbd: 'Del', danger: true, act: () => void A.delIds([...U.sel]) },
+      { t: 'item', label: t('a.cmd.deselect'), kbd: kb('deselect'), act: () => setU('sel', []) },
+      { t: 'item', label: t('a.mn.del'), kbd: kb('delete'), danger: true, act: () => void A.delIds([...U.sel]) },
     ]]);
     const p = S.project.patterns.length ? curPat() : null;
     if (p) out.push([t('a.cmd.ctxPat', { name: p.name }), p.color, patItems(p, window.innerWidth / 2 - 120, 160)]);

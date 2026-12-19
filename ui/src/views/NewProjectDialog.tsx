@@ -9,6 +9,7 @@ import { t } from '../lib/i18n';
 import * as A from '../state/actions';
 import { refreshRecent, templates } from '../state/recent';
 import { STYLES, STARTER_CANON_SEED, type StarterId } from '../state/starter';
+import { defaultTemplate } from '../state/startup';
 import { setU, U } from '../state/ui';
 import { modal } from '../ui/modal';
 import { DialogBoundary } from '../ui/PanelBoundary';
@@ -21,7 +22,9 @@ const newSeed = () => Math.floor(Math.random() * 100000);
 type Pick = { kind: 'empty' } | { kind: 'genre'; id: StarterId } | { kind: 'user'; name: string };
 
 export function NewProjectDialog() {
-  const [pick, setPick] = createSignal<Pick>({ kind: 'genre', id: 'lofi' });
+  // the default template (Settings → General) is picked first; none set: the lo-fi sketch, as before
+  const d = defaultTemplate();
+  const [pick, setPick] = createSignal<Pick>(d.kind === 'empty' ? { kind: 'genre', id: 'lofi' } : d);
   const [vary, setVary] = createSignal(false);
   const pickedGenre = (id: StarterId) => { const p = pick(); return p.kind === 'genre' && p.id === id; };
   const pickedUser = (name: string) => { const p = pick(); return p.kind === 'user' && p.name === name; };

@@ -1121,6 +1121,10 @@ function chainDown(e: PointerEvent, ins: Insert) {
   }, 'grabbing');
 }
 
+/** The empty slots after an insert's effects, by index: the "Add effect" one, and more up to the
+ *  slot count Settings asks for (`mixSlots`, #694). A display choice: the chain holds any number. */
+const emptySlots = (ins: Insert) => Array.from({ length: Math.max(1, prefs().mixSlots - ins.fx.length) }, (_, i) => i);
+
 /** The selected insert's effects; its small header names the insert the slots belong to. */
 function FxChain() {
   const selIns = () => S.project.inserts.find(m => m.id === U.mixSel) ?? S.project.inserts[0];
@@ -1136,14 +1140,18 @@ function FxChain() {
           </div>
           <div style={{ flex: 1, 'min-height': 0, overflow: 'auto' }}>
             <For each={ins().fx}>{(f, i) => <FxSlot f={f} n={i() + 1} insId={ins().id} />}</For>
-            <div class="slot addslot" title={tr('c.mix.addFxTip')} onPointerDown={e => { if (e.button === 0) openFxMenu(e.clientX, e.clientY, ins().id); }}>
-              <span class="n">{ins().fx.length + 1}</span>
-              <span class="tile addtile"><Icon d={ICONS.plus} /></span>
-              <span style={{ flex: 1, font: '500 12px var(--sans)', color: 'var(--fg2)' }}>{tr('c.mix.addFxLabel')}</span>
-            </div>
+            {/* the empty slots: "Add effect", then as many more numbered ones as Settings → Mixer
+                slots asks for (#694); each adds an effect at the end of the chain */}
+            <For each={emptySlots(ins())}>{i => (
+              <div class={['slot', 'addslot', { more: i > 0 }]} data-empty-slot={i} title={tr('c.mix.addFxTip')} onPointerDown={e => { if (e.button === 0) openFxMenu(e.clientX, e.clientY, ins().id); }}>
+                <span class="n">{ins().fx.length + 1 + i}</span>
+                <span class="tile addtile"><Icon d={ICONS.plus} /></span>
+                <span style={{ flex: 1, font: '500 12px var(--sans)', color: 'var(--fg2)' }}>{i === 0 ? tr('c.mix.addFxLabel') : ''}</span>
+              </div>
+            )}</For>
           </div>
           {/* the track's own EQ, after the effects above (the signal path reads top to bottom) */}
-          <EqPanel m={ins()} fxCount={ins().fx.length} />
+          <EqPanel m={ins()} fxCount={ins().fx.length + emptySlots(ins()).length - 1} />
         </div>
       )}
     </Show>
