@@ -19,6 +19,7 @@ import { allocId, findFx, plain, S } from '../../state/store';
 import { openMenu, openRename, say, type PickInto } from '../../state/ui';
 import { track } from '../../ui/drag';
 import { FXMETA } from '../../ui/icons';
+import { DeviceIcon, fxDevice } from '../../ui/deviceIcons';
 import { openFxPicker } from '../FxPicker';
 
 /** A box's size and the map's height, in map units (CSS pixels at 100 %). */
@@ -54,6 +55,9 @@ export function placeBox(modules: readonly PatchModule[], width: number, beside?
   return { x: Math.round(x), y: Math.round(clamp(y, 8, MAP_H - BOX_H - 8)) };
 }
 
+/** `s` cut to `n` characters, with an ellipsis when it was longer. */
+const clip = (s: string, n: number) => s.length > n ? s.slice(0, n - 1) + '…' : s;
+
 /** The box the map selects next: one the effect picker has just put in (its id). */
 const [justPut, setJustPut] = createSignal<Id | null>(null);
 
@@ -74,7 +78,6 @@ export function putIntoPatcher(into: PickInto, fx: Fx): boolean {
   const g = findFx(into.patcher)?.f.patch; if (!g) return false;
   let changes: PatchChange[], label: string;
   if (into.replace != null) {
-    A.closePlug(into.replace);
     changes = [{ change: 'replace', id: into.replace, fx }];
     label = t('c.patch.undo.replace');
   } else {
@@ -94,6 +97,8 @@ export function putIntoPatcher(into: PickInto, fx: Fx): boolean {
   }
   const why = dryRun(into.patcher, changes);
   if (why) { say(t('c.patch.refused', { why })); return false; }
+  // the replaced module's window goes with it (a refused replace leaves it open)
+  if (into.replace != null) A.closePlug(into.replace);
   void commit([{ op: 'editPatch', patcherId: into.patcher, changes }], label);
   setJustPut(fx.id);
   say(t('c.patch.added', { name: A.fxName(fx) }));
@@ -138,6 +143,11 @@ export function PatcherMap(props: { fx: Fx; width: number }) {
   const path = (a: { x: number; y: number }, b: { x: number; y: number }) => {
     const dx = Math.max(40, Math.abs(b.x - a.x) / 2);
     return `M${a.x},${a.y} C${a.x + dx},${a.y} ${b.x - dx},${b.y} ${b.x},${b.y}`;
+  };
+  /** Where `path(a, b)` passes halfway, and its heading there in degrees (the flow arrow). */
+  const mid = (a: { x: number; y: number }, b: { x: number; y: number }) => {
+    const dx = Math.max(40, Math.abs(b.x - a.x) / 2);
+    return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, deg: Math.atan2(1.5 * (b.y - a.y), 1.5 * (b.x - a.x) - 1.5 * dx) * 180 / Math.PI };
   };
   /** Every inlet a cable can end at, in map order (To Synkopa last). */
   const inlets = createMemo<PatchEnd[]>(() => [...g().modules.map(m => ({ kind: 'module', id: m.fx.id }) as PatchEnd), { kind: 'output' }]);
@@ -326,6 +336,9 @@ export function PatcherMap(props: { fx: Fx; width: number }) {
                   onPointerDown={e => { e.stopPropagation(); setSel({ kind: 'cable', id: c.id }); announce({ kind: 'cable', id: c.id }); }}>
                   <path class="hit" d={path(a()!, b()!)} />
                   <path class="wire" d={path(a()!, b()!)} style={{ 'stroke-width': 1.5 + 2.5 * Math.min(1, gainOf(c)) + 'px', opacity: c.mute ? 0.35 : 0.45 + 0.55 * Math.min(1, gainOf(c)) }} />
+                  {/* which way the sound goes: an arrow halfway, and while playing a pulse along the cable */}
+                  <Show when={!c.mute && S.transport.playing}><path class="flow" d={path(a()!, b()!)} /></Show>
+                  {(() => { const h = () => mid(a()!, b()!); return <path class="arrow" d="M-4,-4 L3,0 L-4,4" transform={`translate(${h().x},${h().y}) rotate(${h().deg})`} />; })()}
                   <Show when={gainOf(c) !== 1 || c.mute}>
                     <text class="plbl" x={(a()!.x + b()!.x) / 2} y={(a()!.y + b()!.y) / 2 - 6} text-anchor="middle">{c.mute ? t('c.patch.mutedTag') : db(gainOf(c))}</text>
                   </Show>
@@ -362,8 +375,10 @@ export function PatcherMap(props: { fx: Fx; width: number }) {
                 <title>{(m.label || A.fxName(m.fx)) + (errOf(m.fx.id) ? '\n' + errOf(m.fx.id) : '')}</title>
                 <rect x={p().x} y={p().y} width={BOX_W} height={BOX_H} rx="7" />
                 <rect class="stripe" x={p().x} y={p().y} width="5" height={BOX_H} rx="2" />
-                <text x={p().x + 14} y={p().y + 19} class="name">{(m.label || A.fxName(m.fx)).slice(0, 18)}</text>
+                <text x={p().x + 14} y={p().y + 19} class="name">{clip(m.label || A.fxName(m.fx), 13)}</text>
                 <text x={p().x + 14} y={p().y + 35} class="sub">{m.fx.bypass ? t('c.patch.bypassTag') : errOf(m.fx.id) ? t('c.patch.errTag') : m.label ? A.fxName(m.fx) : tName((S.catalog?.types as Record<string, { name: string } | undefined> | undefined)?.[m.fx.type]?.name ?? '')}</text>
+                {/* the effect's own icon, as in the mixer and the picker */}
+                <foreignObject class="picon" x={p().x + BOX_W - 32} y={p().y + (BOX_H - 22) / 2} width="22" height="22"><DeviceIcon d={fxDevice(m.fx)} size={22} dim={m.fx.bypass} /></foreignObject>
                 <circle class="port in" cx={p().x} cy={p().y + BOX_H / 2} r="6" data-port-in={m.fx.id} />
                 <circle class="port out" cx={p().x + BOX_W} cy={p().y + BOX_H / 2} r="6" data-port-out={m.fx.id} onPointerDown={e => startLay(e, { kind: 'module', id: m.fx.id })} />
               </g>

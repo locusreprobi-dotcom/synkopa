@@ -501,10 +501,10 @@ export function copyProject({ clips, patterns, ...rest }: Project): Project {
   return { ...structuredClone(rest), clips: clips.map(copyClip), patterns: patterns.map(p => copyPattern(p)) };
 }
 
-/** All ops or none. Returns the new project (the input is not modified). */
 /** Ids of every effect inside a Patcher, in any insert. */
 const innerIds = (p: Project): Set<Id> => new Set([...chainSlots(p)].flatMap(moduleIds));
 
+/** All ops or none. Returns the new project (the input is not modified). */
 export function applyAll(p: Project, ops: Op[]): Project {
   const work = copyProject(p);
   const inner = innerIds(p);

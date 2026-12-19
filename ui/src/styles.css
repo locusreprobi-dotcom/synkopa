@@ -3824,6 +3824,12 @@ button.chip { color: var(--fg); }
 .patchsvg .pcable .wire { fill: none; stroke: var(--blue); stroke-linecap: round; }
 .patchsvg .pcable.mute .wire { stroke: var(--fg5); stroke-dasharray: 5 4; }
 .patchsvg .pcable.sel .wire { stroke: var(--blue-hi); filter: drop-shadow(0 0 3px var(--blue)); }
+.patchsvg .pcable .arrow { fill: none; stroke: var(--blue); stroke-width: 1.6px; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+.patchsvg .pcable.mute .arrow { stroke: var(--fg5); }
+.patchsvg .pcable .flow { fill: none; stroke: var(--blue-hi); stroke-width: 2px; stroke-linecap: round; stroke-dasharray: 2 18; pointer-events: none; animation: pflow 0.9s linear infinite; }
+@keyframes pflow { to { stroke-dashoffset: -20; } }
+@media (prefers-reduced-motion: reduce) { .patchsvg .pcable .flow { animation: none; display: none; } }
+.patchsvg .picon { pointer-events: none; overflow: visible; }
 .patchsvg .pcable.laying { fill: none; stroke: var(--green); stroke-width: 2px; stroke-dasharray: 6 4; pointer-events: none; }
 .patchsvg .plbl { font-family: var(--mono); font-size: 10px; fill: var(--fg3); paint-order: stroke; stroke: var(--bg0); stroke-width: 8px; stroke-linejoin: round; }
 .patchempty { position: absolute; left: 0; right: 0; bottom: 34px; text-align: center; color: var(--fg4); font-size: 12px; pointer-events: none; }

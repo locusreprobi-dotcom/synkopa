@@ -153,6 +153,24 @@ describe('the map', () => {
     expect(g().cables.every(c => c.from.kind !== 'module' && c.to.kind !== 'module')).toBe(true);
   });
 
+  it('shows each effect by its icon and which way each cable carries the sound', async () => {
+    await open();
+    const box = document.querySelector(`[data-module="${PID + 1}"]`)!;
+    expect(box.querySelector('.picon .fxart')).toBeTruthy();
+    // every cable has an arrow halfway; the pulse along it runs only while playing
+    for (const c of g().cables) expect(document.querySelector(`[data-cable="${c.id}"] .arrow`)).toBeTruthy();
+    expect(document.querySelector('.pcable .flow')).toBeNull();
+    store.setS('transport', 'playing', true);
+    settle();
+    expect(document.querySelectorAll('.pcable .flow').length).toBe(g().cables.length);
+    store.setS('transport', 'playing', false);
+    settle();
+    // the arrow on From → Comp points right (the box is right of and below the end)
+    const t = document.querySelector(`[data-cable="${PID + 2}"] .arrow`)!.getAttribute('transform')!;
+    const deg = Number(/rotate\(([-\d.e]+)\)/.exec(t)![1]);
+    expect(Math.abs(deg)).toBeLessThan(90);
+  });
+
   it('adds through the effect picker, pointed at this Patcher, and puts it on the selected cable', async () => {
     await open();
     fireEvent.pointerDown(document.querySelector(`[data-cable="${PID + 3}"]`)!);
@@ -195,7 +213,7 @@ describe('the map', () => {
     // the module menu's Replace opens the picker on that module
     fireEvent.contextMenu(document.querySelector(`[data-module="${PID + 1}"]`)!);
     settle();
-    const rep = (ui.U.menu?.items ?? []).find(i => i.t === 'item' && i.label === 'Replace with') as { act: () => void } | undefined;
+    const rep = (ui.U.menu?.items ?? []).find(i => i.t === 'item' && i.label === 'Replace with…') as { act: () => void } | undefined;
     rep!.act();
     settle();
     expect(ui.U.fxPicker?.into).toEqual({ patcher: PID, width: 800, replace: PID + 1 });

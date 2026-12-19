@@ -2871,7 +2871,7 @@ export const ru: Record<keyof typeof en, string> = {
   "c.patch.added": "{name} добавлен на карту",
   "c.patch.open": "Открыть",
   "c.patch.bypass": "Обход",
-  "c.patch.replace": "Заменить на",
+  "c.patch.replace": "Заменить на…",
   "c.patch.rename": "Переименовать",
   "c.patch.duplicate": "Дублировать",
   "c.patch.delete": "Удалить",

@@ -2866,7 +2866,7 @@ export const es: Record<keyof typeof en, string> = {
   "c.patch.added": "{name} añadido al mapa",
   "c.patch.open": "Abrir",
   "c.patch.bypass": "Bypass",
-  "c.patch.replace": "Reemplazar por",
+  "c.patch.replace": "Reemplazar por…",
   "c.patch.rename": "Renombrar",
   "c.patch.duplicate": "Duplicar",
   "c.patch.delete": "Eliminar",
