@@ -1,10 +1,10 @@
 //! A Patcher's graph as data (#679): validation, `editPatch`, and the rules every other write
 //! path shares (creation by `putFx`, embedded inserts, whole-project replacement).
 //!
-//! The graph is processed by the mixer later; here it is only stored, edited and checked. A
-//! graph that breaks a rule is refused by every edit. One read from a file keeps its data and
+//! A graph that breaks a rule is refused by every edit. One read from a file keeps its data and
 //! is reported on its Patcher ([`problem`]), so nothing in it is lost and a valid repair can
-//! still be applied.
+//! still be applied; until then it passes its input through. A valid graph is processed by
+//! the mixer as [`plan`] lays it out (`rt::patcher`).
 
 use std::collections::{HashMap, HashSet};
 
@@ -392,6 +392,154 @@ pub fn edit(p: &mut Project, patcher_id: Id, changes: &[PatchChange]) -> Result<
         p.next_id = p.next_id.max(top + 1);
     }
     Ok(d)
+}
+
+/// Most delay the cables of one Patcher may hold for compensation, in seconds of audio at the
+/// running rate (every cable's line counted). Past it the graph is not run: its owner reports
+/// the error and passes the sound through, its data kept.
+pub const PATCH_MAX_DELAY_S: f32 = 20.0;
+
+/// How a valid graph is run: which modules and cables carry sound from From Synkopa to To
+/// Synkopa, in what order, and how much each cable delays to line its branch up with the
+/// latest one arriving at the same input (the mixer's longest-arrival rule, inside a patch).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Plan {
+    /// Indices into `modules` of the modules on a From → To path, each after every module
+    /// feeding it. Modules off every such path do not run: nothing they make is heard.
+    pub order: Vec<usize>,
+    /// Per cable (indices into `cables`): `Some(delay)` for a cable on a From → To path, the
+    /// samples it delays by; `None` for one that carries nothing to the output.
+    pub delay: Vec<Option<usize>>,
+    /// Samples from the patch's input to its output: the latest arrival at To Synkopa.
+    pub latency: usize,
+    /// Some cable reaches To Synkopa from From Synkopa. A valid graph without such a route
+    /// is silent.
+    pub routed: bool,
+}
+
+impl Plan {
+    /// Samples of compensation delay every cable together holds.
+    pub fn delay_total(&self) -> usize {
+        self.delay.iter().flatten().sum()
+    }
+}
+
+/// Lays out a valid graph (see [`validate`]). `latency` is each module's own delay, as the
+/// slot rules compute it (0 when bypassed or not loaded).
+pub fn plan(g: &Patch, latency: impl Fn(&Fx) -> usize) -> Plan {
+    let n = g.modules.len();
+    let index: HashMap<Id, usize> = g.modules.iter().enumerate().map(|(i, m)| (m.fx.id, i)).collect();
+    let at = |e: PatchEnd| e.module().and_then(|id| index.get(&id).copied());
+    // forward from From Synkopa and backward from To Synkopa, over every cable (a muted cable
+    // still carries its branch: unmuting it must not re-plan the compensation)
+    let mut fed = vec![false; n];
+    let mut feeds_out = vec![false; n];
+    let mut changed = true;
+    while changed {
+        changed = false;
+        for c in &g.cables {
+            let src_fed = match c.from {
+                PatchEnd::Input => true,
+                e => at(e).is_some_and(|i| fed[i]),
+            };
+            if let (true, Some(j)) = (src_fed, at(c.to)) {
+                if !fed[j] {
+                    fed[j] = true;
+                    changed = true;
+                }
+            }
+            let dst_out = match c.to {
+                PatchEnd::Output => true,
+                e => at(e).is_some_and(|j| feeds_out[j]),
+            };
+            if let (true, Some(i)) = (dst_out, at(c.from)) {
+                if !feeds_out[i] {
+                    feeds_out[i] = true;
+                    changed = true;
+                }
+            }
+        }
+    }
+    let live_mod = |i: usize| fed[i] && feeds_out[i];
+    let live_end = |e: PatchEnd| match e {
+        PatchEnd::Input | PatchEnd::Output => true,
+        e => at(e).is_some_and(live_mod),
+    };
+    let live_cable: Vec<bool> = g.cables.iter().map(|c| live_end(c.from) && live_end(c.to)).collect();
+    // Kahn's order over the live part (the graph is acyclic, so every live module comes out)
+    let mut indeg = vec![0usize; n];
+    for (c, _) in g.cables.iter().zip(&live_cable).filter(|(c, &l)| l && at(c.from).is_some()) {
+        if let Some(j) = at(c.to) {
+            indeg[j] += 1;
+        }
+    }
+    let mut ready: Vec<usize> = (0..n).filter(|&i| live_mod(i) && indeg[i] == 0).collect();
+    let mut order = Vec::with_capacity(n);
+    while let Some(i) = ready.first().copied() {
+        ready.remove(0);
+        order.push(i);
+        for (c, _) in g.cables.iter().zip(&live_cable).filter(|(c, &l)| l && at(c.from) == Some(i)) {
+            if let Some(j) = at(c.to) {
+                indeg[j] -= 1;
+                if indeg[j] == 0 {
+                    ready.push(j);
+                }
+            }
+        }
+    }
+    // arrival of each module's output, then each input's latest arrival
+    let mut arr_in = vec![0usize; n];
+    let mut arr_out = vec![0usize; n];
+    let src_arr = |e: PatchEnd, arr_out: &[usize]| match e {
+        PatchEnd::Input => 0,
+        e => at(e).map(|i| arr_out[i]).unwrap_or(0),
+    };
+    for &i in &order {
+        let id = g.modules[i].fx.id;
+        arr_in[i] = g
+            .cables
+            .iter()
+            .zip(&live_cable)
+            .filter(|(c, &l)| l && c.to.module() == Some(id))
+            .map(|(c, _)| src_arr(c.from, &arr_out))
+            .max()
+            .unwrap_or(0);
+        arr_out[i] = arr_in[i] + latency(&g.modules[i].fx);
+    }
+    let into_out = g.cables.iter().zip(&live_cable).filter(|(c, &l)| l && c.to == PatchEnd::Output);
+    let routed = into_out.clone().count() > 0;
+    let at_out = into_out.map(|(c, _)| src_arr(c.from, &arr_out)).max().unwrap_or(0);
+    let delay = g
+        .cables
+        .iter()
+        .zip(&live_cable)
+        .map(|(c, &l)| {
+            l.then(|| {
+                let arrive = match c.to {
+                    PatchEnd::Output => at_out,
+                    e => at(e).map(|j| arr_in[j]).unwrap_or(0),
+                };
+                arrive - src_arr(c.from, &arr_out)
+            })
+        })
+        .collect();
+    Plan { order, delay, latency: if routed { at_out } else { 0 }, routed }
+}
+
+/// The delay a Patcher adds to its insert: `None` when its graph is not run (a broken one, or
+/// one past the delay budget), which passes the sound through without delay.
+pub fn latency(fx: &Fx, sr: f32, module_latency: impl Fn(&Fx) -> usize) -> Option<usize> {
+    let g = fx.patch.as_ref()?;
+    if fx.bypass || validate(fx.id, g, &HashSet::new()).is_err() {
+        return None;
+    }
+    let plan = plan(g, module_latency);
+    (plan.delay_total() <= budget(sr)).then_some(plan.latency)
+}
+
+/// [`PATCH_MAX_DELAY_S`] in samples at `sr`.
+pub fn budget(sr: f32) -> usize {
+    (PATCH_MAX_DELAY_S * sr.max(1.0)) as usize
 }
 
 #[cfg(test)]

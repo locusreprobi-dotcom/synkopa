@@ -561,6 +561,8 @@ pub(crate) struct Core {
     sent_params: HashMap<Id, (Option<ParamBlock>, f32)>,
     /// Warp maps the audio thread has, by effect id (a change is sent as `Cmd::FxData`).
     sent_maps: HashMap<Id, crate::model::WarpMaps>,
+    /// Per Patcher: the cable levels the audio thread was last sent (`rt::patcher::Levels`).
+    sent_levels: HashMap<Id, Vec<(Id, f32)>>,
     /// Audio clip id → the audio (read rate, source) the live timeline last sent plays, to
     /// crossfade a clip whose audio is replaced (see `graph::mark_swaps`).
     sent_clip_audio: HashMap<Id, graph::SentClipAudio>,
@@ -833,6 +835,7 @@ impl Engine {
                 reloads: HashMap::new(),
                 sent_params: HashMap::new(),
                 sent_maps: HashMap::new(),
+                sent_levels: HashMap::new(),
                 sent_clip_audio: HashMap::new(),
                 fx_errors: HashMap::new(),
                 plugin_lat: HashMap::new(),
@@ -1077,6 +1080,7 @@ impl Engine {
         c.plugin_side.clear();
         c.sent_params.clear();
         c.sent_maps.clear();
+        c.sent_levels.clear();
         c.sent_clip_audio.clear();
         c.synths.clear();
         c.resonators.clear();
