@@ -730,6 +730,8 @@ function keyText(fx: Fx): { tip: TranslationKey; on: TranslationKey } {
 
 /** A sidechain picker (Compressor, Gate, Filter, EQ): what its detector hears (its own input, or another insert's sound). */
 function KeyPicker(props: { fx: Fx; compact?: boolean }) {
+  // an effect inside a Patcher takes no sidechain from another insert (crates/engine/src/patch.rs)
+  if (findFx(props.fx.id)?.owner) return null;
   const plugin = () => props.fx.type === 'plugin';
   const src = () => (props.fx.key == null ? undefined : S.project.inserts.find(m => m.id === props.fx.key));
   const open = (e: MouseEvent) => { openChoice(e, keyMenu(props.fx.id)); };

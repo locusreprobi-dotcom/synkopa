@@ -77,6 +77,16 @@ struct ModuleRt {
     latency: usize,
     l: Vec<f32>,
     r: Vec<f32>,
+    /// Its position in the watch list while an editor shows it (see [`watch`]).
+    tap: Option<usize>,
+}
+
+/// A watched module's compensated inlet, kept for the analysis taps (its outlet is the module's
+/// own buffer). `n`: frames of the last block that ran it, 0 when none did.
+struct Inlet {
+    l: Vec<f32>,
+    r: Vec<f32>,
+    n: usize,
 }
 
 /// Cable levels sent without rebuilding the graph (`Cmd::FxData` to the Patcher's id): each
@@ -122,6 +132,10 @@ pub struct PatcherRt {
     low: bool,
     /// Scratch of [`Processor::tail_samples`] (`&self`): one settle time per module.
     settle: Vec<Cell<usize>>,
+    /// One per watch slot, preallocated: the inlets of watched modules.
+    inlets: Vec<Inlet>,
+    /// Some module has a watch slot.
+    watching: bool,
 }
 
 impl PatcherRt {
@@ -138,8 +152,10 @@ impl PatcherRt {
                 Dst::Output => outs.push(k),
             }
         }
-        let mods =
-            mods.into_iter().map(|(slot, latency)| ModuleRt { slot, latency, l: vec![0.0; max_block], r: vec![0.0; max_block] }).collect();
+        let mods = mods
+            .into_iter()
+            .map(|(slot, latency)| ModuleRt { slot, latency, l: vec![0.0; max_block], r: vec![0.0; max_block], tap: None })
+            .collect();
         let cables = cables
             .into_iter()
             .map(|c| CableRt {
@@ -173,6 +189,12 @@ impl PatcherRt {
             phase: Phase::Live,
             low: false,
             settle: (0..n).map(|_| Cell::new(0)).collect(),
+            inlets: if n == 0 {
+                Vec::new()
+            } else {
+                (0..super::WATCH_SLOTS).map(|_| Inlet { l: vec![0.0; max_block], r: vec![0.0; max_block], n: 0 }).collect()
+            },
+            watching: false,
         }
     }
 
@@ -201,6 +223,11 @@ impl PatcherRt {
     /// The running module `id`'s slot, read only.
     pub fn module(&self, id: Id) -> Option<&FxSlot> {
         self.mods.iter().map(|m| &m.slot).find(|s| s.id == id)
+    }
+
+    /// Whether a module of this graph is in `watch`.
+    pub fn watches(&self, watch: &[Id]) -> bool {
+        !watch.is_empty() && self.mods.iter().any(|m| watch.contains(&m.slot.id))
     }
 
     /// Every running module's slot.
@@ -337,14 +364,19 @@ impl PatcherRt {
             self.inp.1[..n].copy_from_slice(r);
             let declick = self.step;
             let step = self.step;
-            let Self { mods, cables, ins, outs, inp, tmp, dry, .. } = self;
-            for i in 0..mods.len() {
+            let Self { mods, cables, ins, outs, inp, tmp, dry, inlets, .. } = self;
+            for (i, feeds) in ins.iter().enumerate().take(mods.len()) {
                 let (done, rest) = mods.split_at_mut(i);
                 let m = &mut rest[0];
                 m.l[..n].fill(0.0);
                 m.r[..n].fill(0.0);
-                for &k in &ins[i] {
+                for &k in feeds {
                     feed(&mut cables[k], done, inp, tmp, &mut m.l[..n], &mut m.r[..n], step, low);
+                }
+                if let Some(t) = m.tap.and_then(|w| inlets.get_mut(w)) {
+                    t.l[..n].copy_from_slice(&m.l[..n]);
+                    t.r[..n].copy_from_slice(&m.r[..n]);
+                    t.n = n;
                 }
                 if low && m.latency > 0 {
                     // monitoring: the look-ahead module is skipped, its branch passes dry
@@ -559,10 +591,69 @@ impl Processor for PatcherRt {
     fn as_patcher(&mut self) -> Option<&mut PatcherRt> {
         Some(self)
     }
+
+    fn as_patcher_ref(&self) -> Option<&PatcherRt> {
+        Some(self)
+    }
 }
 
 /// Whether low-latency monitoring keeps running this slot (a Patcher with latency): its
 /// zero-latency modules stay audible ([`monitor`]). Every other delayed slot is skipped.
+/// Before a Patcher slot runs: marks its modules in `watch` (an editor shows them), so the
+/// run keeps their inlets. Returns whether any is watched. Allocation-free.
+pub(super) fn watch(slot: &mut FxSlot, watch: &[Id]) -> bool {
+    let Some(pt) = slot.proc.as_mut().and_then(|p| p.as_patcher()) else { return false };
+    if !pt.watching && watch.is_empty() {
+        return false;
+    }
+    pt.watching = false;
+    for m in pt.mods.iter_mut() {
+        m.tap = watch.iter().position(|&id| id == m.slot.id).filter(|&w| w < pt.inlets.len());
+        pt.watching |= m.tap.is_some();
+    }
+    for t in pt.inlets.iter_mut() {
+        t.n = 0;
+    }
+    pt.watching
+}
+
+/// After a watched Patcher slot ran: each watched module's compensated inlet and outlet go to
+/// the analysis taps, with its meters, as a slot's do in `run_chain`. Allocation-free.
+pub(super) fn push_taps(slot: &mut FxSlot, taps: &mut super::Taps, shared: &super::Shared) {
+    let Some(pt) = slot.proc.as_mut().and_then(|p| p.as_patcher()) else { return };
+    for m in pt.mods.iter() {
+        let Some(w) = m.tap else { continue };
+        let Some(t) = pt.inlets.get(w).filter(|t| t.n > 0) else { continue };
+        let n = t.n;
+        if let Some(input) = taps.input.get_mut(w) {
+            super::push_tap(input, &t.l[..n], &t.r[..n]);
+        }
+        let s = &m.slot;
+        if let Some(output) = taps.output.get_mut(w) {
+            let wet = if s.bypass { None } else { s.proc.as_ref().and_then(|p| p.wet_tap()) };
+            match wet {
+                Some(wet) if !wet.is_empty() => super::push_stereo(output, wet, wet),
+                _ => super::push_stereo(output, &m.l[..n], &m.r[..n]),
+            }
+        }
+        let gr = if s.bypass { 0.0 } else { s.proc.as_ref().map(|p| p.gain_reduction_db()).unwrap_or(0.0) };
+        super::fset(&shared.gr[w], gr);
+        let mut v = [0f32; super::METERS];
+        if let Some(p) = s.proc.as_ref() {
+            p.meters(&mut v);
+        }
+        for (a, x) in shared.fx_meters[w].iter().zip(v) {
+            super::fset(a, x);
+        }
+    }
+}
+
+/// Whether `slot` is, or is a Patcher holding, an effect in `watch`.
+pub(super) fn watched(slot: &FxSlot, watch: &[Id]) -> bool {
+    !watch.is_empty()
+        && (watch.contains(&slot.id) || slot.proc.as_ref().and_then(|p| p.as_patcher_ref()).is_some_and(|pt| pt.watches(watch)))
+}
+
 pub(super) fn monitors(slot: &FxSlot) -> bool {
     slot.kind == FxKind::Patcher && !slot.bypass && slot.proc.is_some()
 }

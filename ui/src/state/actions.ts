@@ -1176,7 +1176,8 @@ export function addCommunityFx(insId: Id, desc: import('../api/types').Community
  */
 export async function moveFxTo(fxIds: Id[], toIns: Id, copy: boolean) {
   const target = S.project.inserts.find(m => m.id === toIns); if (!target) return;
-  const list = fxIds.map(id => findFx(id)).filter((x): x is NonNullable<typeof x> => !!x && (copy || x.m.id !== toIns));
+  // a module inside a Patcher has no slot to drag: it moves on the Patcher's map
+  const list = fxIds.map(id => findFx(id)).filter((x): x is NonNullable<typeof x> => !!x && !x.owner && (copy || x.m.id !== toIns));
   if (!list.length) return;
   const ops: Op[] = [];
   // a sidechain goes along while the target can listen to it (not to itself, no loop)
@@ -1214,7 +1215,10 @@ export function swapFxType(fxId: Id, type: AnyBuiltinKind) {
   const idx = ff.m.fx.findIndex(f => f.id === fxId);
   const f = newFx(S.catalog, allocId(), type, S.project.bpm);
   f.bypass = ff.f.bypass;
-  commit([{ op: 'removeFx', fxId }, { op: 'putFx', insertId: ff.m.id, fx: f, index: idx }], t('d.act.op.comptype'));
+  // inside a Patcher: the module's place and cables stay, the effect in it changes
+  commit(ff.owner
+    ? [{ op: 'editPatch', patcherId: ff.owner.id, changes: [{ change: 'replace', id: fxId, fx: f }] }]
+    : [{ op: 'removeFx', fxId }, { op: 'putFx', insertId: ff.m.id, fx: f, index: idx }], t('d.act.op.comptype'));
   closePlug(fxId); openPlug(f.id);
   say(t('d.act.defaults', { name: tName(S.catalog.types[type]?.name ?? type) }));
 }

@@ -221,10 +221,10 @@ impl Engine {
         cancel: &AtomicBool,
         progress: &mut dyn FnMut(RenderProgress),
     ) -> Result<Vec<f32>, EngineError> {
-        let (insert, end) = {
+        let (insert, owner, end) = {
             let c = self.core.lock();
-            let insert = c.project.find_fx(fx_id).map(|(m, _)| m.id).ok_or_else(|| EngineError::Msg(format!("no effect {fx_id}")))?;
-            (insert, c.project.song_end())
+            let at = c.project.locate_fx(fx_id).ok_or_else(|| EngineError::Msg(format!("no effect {fx_id}")))?;
+            (at.insert.id, at.owner, c.project.song_end())
         };
         if end <= 0.0 {
             return Err(EngineError::Msg("the song is empty: there is nothing to listen to".into()));
@@ -232,8 +232,24 @@ impl Engine {
         let scope = move |p: Project| {
             let mut p = if insert == 0 { p } else { stem_project(p, insert) };
             if let Some(m) = p.inserts.iter_mut().find(|m| m.id == insert) {
-                if let Some(at) = m.fx.iter().position(|f| f.id == fx_id) {
-                    m.fx.truncate(at);
+                match owner {
+                    None => {
+                        if let Some(at) = m.fx.iter().position(|f| f.id == fx_id) {
+                            m.fx.truncate(at);
+                        }
+                    }
+                    // inside a Patcher (#679): the chain up to it, and the Patcher playing what
+                    // reaches the module's inlet, compensated, at full wet
+                    Some(owner) => {
+                        if let Some(at) = m.fx.iter().position(|f| f.id == owner) {
+                            m.fx.truncate(at + 1);
+                            let f = &mut m.fx[at];
+                            if let Some(g) = f.patch.as_mut() {
+                                *g = crate::patch::heard_by(g, fx_id);
+                            }
+                            (f.mix, f.bypass) = (1.0, false);
+                        }
+                    }
                 }
                 m.vol = crate::model::VOL_UNITY;
                 m.pan = 0.0;
@@ -258,7 +274,7 @@ impl Engine {
     ) -> Result<crate::mastering::Listened, EngineError> {
         let (params, own_target) = {
             let c = self.core.lock();
-            let (_, fx) = c.project.find_fx(fx_id).ok_or_else(|| EngineError::Msg(format!("no effect {fx_id}")))?;
+            let fx = c.project.locate_fx(fx_id).ok_or_else(|| EngineError::Msg(format!("no effect {fx_id}")))?.fx;
             if fx.kind != FxKind::Master {
                 return Err(EngineError::Msg(format!("effect {fx_id} is not a Master")));
             }

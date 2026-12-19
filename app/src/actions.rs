@@ -333,7 +333,8 @@ pub fn sidechain(
     let p = app.engine().project();
     let apply = |ops: &[Op]| app.engine().apply_labeled(ops, false, if_revision, label).map_err(|e| e.to_string());
     if let Some(fx_id) = fx {
-        let (m, f) = p.find_fx(fx_id).ok_or(format!("no effect {fx_id}"))?;
+        let at = p.locate_fx(fx_id).ok_or(format!("no effect {fx_id}"))?;
+        let (m, f) = (at.insert, at.fx);
         let mut f = f.clone();
         f.key = if off { None } else { Some(from.ok_or("pass --from INSERT (or --off)")?) };
         let rev = apply(&[Op::PutFx { insert_id: m.id, fx: f, index: None }])?;
@@ -585,7 +586,8 @@ pub fn master_listen(
     MASTER_LISTEN_CANCEL.store(false, Relaxed);
     let got = got?;
     let p = e.project();
-    let (insert, old) = p.find_fx(fx_id).ok_or("the effect was removed while listening")?;
+    let at = p.locate_fx(fx_id).ok_or("the effect was removed while listening")?;
+    let (insert, old) = (at.insert, at.fx);
     let mut fx = old.clone();
     fx.params = got.params;
     fx.listen = Some(got.report.clone());
@@ -593,7 +595,7 @@ pub fn master_listen(
     let ops = [Op::PutFx { insert_id: insert.id, fx, index: None }];
     e.apply_labeled(&ops, false, Some(if_revision.unwrap_or(base)), Some(label.unwrap_or("Master: listen")))
         .map_err(|x| format!("{x} (the project changed while the Master was listening; listen again)"))?;
-    let fx = e.project().find_fx(fx_id).map(|(_, f)| f.clone());
+    let fx = e.project().locate_fx(fx_id).map(|at| at.fx.clone());
     Ok(json!({ "revision": e.revision(), "fxId": fx_id, "fx": fx, "listen": got.report }))
 }
 
@@ -1139,7 +1141,9 @@ pub fn flatten_comp(app: &dyn Host, clip: u64) -> R<Value> {
 
 pub fn set_param(app: &dyn Host, fx_id: u64, param: &str, value: f64, if_revision: Option<u64>) -> R<u64> {
     let p = app.engine().project();
-    let (m, f) = p.find_fx(fx_id).ok_or(format!("no effect {fx_id}"))?;
+    // an effect inside a Patcher too (#679): `PutFx` names its Patcher's insert
+    let at = p.locate_fx(fx_id).ok_or(format!("no effect {fx_id}"))?;
+    let (m, f) = (at.insert, at.fx);
     let def = catalog::params(f.kind).iter().find(|d| d.id == param).ok_or_else(|| {
         format!(
             "{} has no parameter `{param}` (has: {})",
@@ -1157,7 +1161,8 @@ pub fn set_param(app: &dyn Host, fx_id: u64, param: &str, value: f64, if_revisio
 
 pub fn preset(app: &dyn Host, fx_id: u64, index: usize) -> R<u64> {
     let p = app.engine().project();
-    let (m, f) = p.find_fx(fx_id).ok_or(format!("no effect {fx_id}"))?;
+    let at = p.locate_fx(fx_id).ok_or(format!("no effect {fx_id}"))?;
+    let (m, f) = (at.insert, at.fx);
     let mut f = f.clone();
     if !load_preset(&mut f, index, p.bpm) {
         return Err(format!("no preset {index}"));
@@ -1168,8 +1173,8 @@ pub fn preset(app: &dyn Host, fx_id: u64, index: usize) -> R<u64> {
 /// The plugin effect or plugin channel `id` hosts, and whether it is an instrument.
 fn hosted_plugin(app: &dyn Host, id: u64) -> R<(PluginRef, bool)> {
     let p = app.engine().project();
-    match p.find_fx(id) {
-        Some((_, f)) => Ok((f.plugin.clone().ok_or("that effect is not a hosted plugin")?, false)),
+    match p.locate_fx(id).map(|at| at.fx) {
+        Some(f) => Ok((f.plugin.clone().ok_or("that effect is not a hosted plugin")?, false)),
         None => match p.channel(id).and_then(wave_engine::Channel::plugin) {
             Some(pl) => Ok((pl.clone(), true)),
             None => Err(format!("no plugin effect or plugin channel has id {id}")),
@@ -1232,7 +1237,7 @@ pub fn plugin_isolation(app: &dyn Host, who: PluginWho, isolated: Option<bool>) 
     app.ensure_live_plugins();
     let same = |p: &PluginRef| plugins.same_plugin(p, &plugin);
     let project = app.engine().project();
-    let fx = project.chain_fx().filter(|at| at.fx.plugin.as_ref().is_some_and(same)).map(|at| at.fx.id);
+    let fx = project.addressable_fx().filter(|at| at.fx.plugin.as_ref().is_some_and(same)).map(|at| at.fx.id);
     let channels = project.channels.iter().filter(|c| c.plugin().is_some_and(same)).map(|c| c.id);
     for id in fx.chain(channels).collect::<Vec<_>>() {
         // the choice is in effect either way: a slot whose new instance does not start shows

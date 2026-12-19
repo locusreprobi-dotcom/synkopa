@@ -224,6 +224,11 @@ pub trait Processor: Send {
     fn as_patcher(&mut self) -> Option<&mut crate::rt::patcher::PatcherRt> {
         None
     }
+
+    /// [`Processor::as_patcher`], read only.
+    fn as_patcher_ref(&self) -> Option<&crate::rt::patcher::PatcherRt> {
+        None
+    }
 }
 
 /// What a hosted instrument is told within a block. `id` pairs a note-off with its note-on,

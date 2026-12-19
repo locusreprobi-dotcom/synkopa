@@ -3849,7 +3849,7 @@ impl Rt {
                     // the pool's threads take this level's chains one by one. A chain with a
                     // watched effect writes the analysis taps: this thread runs it.
                     let shared = &*self.shared;
-                    let watched = |ins: &InsertRt| !watch.is_empty() && ins.fx.iter().any(|s| watch.contains(&s.id));
+                    let watched = |ins: &InsertRt| !watch.is_empty() && ins.fx.iter().any(|s| patcher::watched(s, watch));
                     pool.for_each_mut(&mut g.inserts[1..], &|j, ins| {
                         if ins.level == lv && !watched(ins) {
                             // allocation-free: run_chain pushes taps only for ids found in the
@@ -4599,7 +4599,7 @@ fn gate(ins: &mut InsertRt, n: usize, enabled: bool, watch: &[Id], unfed_hold: u
     if !ins.parked {
         let mut tail = 0usize;
         for s in ins.fx.iter() {
-            if !watch.is_empty() && watch.contains(&s.id) {
+            if patcher::watched(s, watch) {
                 return Gate::Run;
             }
             if s.bypass {
@@ -4664,6 +4664,8 @@ fn run_chain(ins: &mut InsertRt, n: usize, ctx: &ProcessCtx, watch: &[Id], taps:
         if let Some(w) = w {
             push_tap(&mut taps.input[w], &ins.l[..n], &ins.r[..n]);
         }
+        // modules inside a Patcher an editor shows (#679): their own inlets and outlets
+        let inner = slot.kind == FxKind::Patcher && patcher::watch(slot, watch);
         if low_lat && delayed {
             // a Patcher keeps its zero-latency modules audible (see `patcher::monitor`)
             patcher::monitor(slot, &mut ins.l[..n], &mut ins.r[..n], &mut ins.dry_l[..n], &mut ins.dry_r[..n], ctx);
@@ -4677,6 +4679,9 @@ fn run_chain(ins: &mut InsertRt, n: usize, ctx: &ProcessCtx, watch: &[Id], taps:
             }
             let key = slot.key.and_then(|k| keys.get(k)).and_then(|key| key.block(n));
             run_slot(slot, &mut ins.l[..n], &mut ins.r[..n], &mut ins.dry_l[..n], &mut ins.dry_r[..n], ctx, key, declick);
+        }
+        if inner {
+            patcher::push_taps(slot, taps, shared);
         }
         if let Some(w) = w {
             let wet = if slot.bypass { None } else { slot.proc.as_ref().and_then(|p| p.wet_tap()) };

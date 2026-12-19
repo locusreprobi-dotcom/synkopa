@@ -542,6 +542,39 @@ pub fn budget(sr: f32) -> usize {
     (PATCH_MAX_DELAY_S * sr.max(1.0)) as usize
 }
 
+/// The graph that plays, at its output, exactly what `module` hears at its inlet: the modules
+/// upstream of it and their cables, with the cables into `module` ending at the output instead.
+/// The output's arrival is then the module's compensated inlet, branches lined up the same
+/// way. For an effect's input render (Listen) on a module.
+pub fn heard_by(g: &Patch, module: Id) -> Patch {
+    let mut up: HashSet<Id> = HashSet::new();
+    let mut todo = vec![module];
+    while let Some(id) = todo.pop() {
+        for c in &g.cables {
+            if let (PatchEnd::Module { id: to }, PatchEnd::Module { id: from }) = (c.to, c.from) {
+                if to == id && from != module && up.insert(from) {
+                    todo.push(from);
+                }
+            }
+        }
+    }
+    let keeps = |e: PatchEnd| match e {
+        PatchEnd::Input => true,
+        PatchEnd::Module { id } => up.contains(&id),
+        PatchEnd::Output => false,
+    };
+    let cables = g
+        .cables
+        .iter()
+        .filter_map(|c| match c.to {
+            PatchEnd::Module { id } if id == module => Some(Cable { to: PatchEnd::Output, ..c.clone() }),
+            to if keeps(to) && keeps(c.from) => Some(c.clone()),
+            _ => None,
+        })
+        .collect();
+    Patch { modules: g.modules.iter().filter(|m| up.contains(&m.fx.id)).cloned().collect(), cables }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

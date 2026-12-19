@@ -903,8 +903,15 @@ export class MockBackend implements Backend {
     return out;
   }
 
+  /** As the engine's `locate_fx`: a slot, or a module inside a Patcher (on its Patcher's insert). */
   private findFx(id: Id): { fx: Fx; ins: Id } | null {
-    for (const m of this.p.inserts) { const f = m.fx.find(x => x.id === id); if (f) return { fx: f, ins: m.id }; }
+    for (const m of this.p.inserts) {
+      for (const f of m.fx) {
+        if (f.id === id) return { fx: f, ins: m.id };
+        const mod = f.patch?.modules.find(x => x.fx.id === id);
+        if (mod) return { fx: mod.fx, ins: m.id };
+      }
+    }
     return null;
   }
 
