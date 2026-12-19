@@ -1,0 +1,13 @@
+cargo run -p wave-engine --example bench --release  (48 kHz / 128 frames, 20 s, 3 runs; 4-core shared VM)
+run 1
+mixer: average 0.341 ms (12.8 %), 99.9th percentile 0.477 ms (17.9 %), worst 0.728 ms (27.3 %) of the 2.67 ms period; 0 of 7500 blocks late
+patcher at its limits, still: average 0.571 ms (21.4 %), 99.9th percentile 0.825 ms (30.9 %), worst 1.717 ms (64.4 %) of the 2.67 ms period; 0 of 7500 blocks late
+patcher at its limits, rewired twice a second: average 0.564 ms (21.2 %), 99.9th percentile 0.967 ms (36.3 %), worst 1.490 ms (55.9 %) of the 2.67 ms period; 0 of 7500 blocks late
+run 2
+mixer: average 0.332 ms (12.4 %), 99.9th percentile 0.442 ms (16.6 %), worst 0.712 ms (26.7 %) of the 2.67 ms period; 0 of 7500 blocks late
+patcher at its limits, still: average 0.571 ms (21.4 %), 99.9th percentile 0.796 ms (29.9 %), worst 1.655 ms (62.0 %) of the 2.67 ms period; 0 of 7500 blocks late
+patcher at its limits, rewired twice a second: average 0.564 ms (21.1 %), 99.9th percentile 0.771 ms (28.9 %), worst 1.097 ms (41.1 %) of the 2.67 ms period; 0 of 7500 blocks late
+run 3
+mixer: average 0.347 ms (13.0 %), 99.9th percentile 0.456 ms (17.1 %), worst 0.620 ms (23.2 %) of the 2.67 ms period; 0 of 7500 blocks late
+patcher at its limits, still: average 0.575 ms (21.6 %), 99.9th percentile 0.868 ms (32.6 %), worst 1.331 ms (49.9 %) of the 2.67 ms period; 0 of 7500 blocks late
+patcher at its limits, rewired twice a second: average 0.563 ms (21.1 %), 99.9th percentile 0.800 ms (30.0 %), worst 1.125 ms (42.2 %) of the 2.67 ms period; 0 of 7500 blocks late

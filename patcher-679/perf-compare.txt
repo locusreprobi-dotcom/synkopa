@@ -1,0 +1,28 @@
+base: before (80431a51c1, solid-js 2.0.3, 3 runs)
+new:  after (e5d6657776, solid-js 2.0.3, 3 runs)
+noise floor: base 23 % / new 19 % median run-to-run spread; threshold max(10 %, 1.5× spread) and an absolute floor
+
+| metric | base | new | change | tolerance | |
+|---|---:|---:|---:|---:|---|
+| **boot_large.toInteractive.median** | 637.6 ms | 629.7 ms | -1 % | ±153.02 ms |  |
+| **boot_large.toInteractive.p95** | 679.6 ms | 708 ms | +4 % | ±295.63 ms |  |
+| **boot_small.toInteractive.median** | 508.7 ms | 500.5 ms | -2 % | ±83.94 ms |  |
+| **fader_drag.pointermove.frame.median** | 4.4 ms | 3.6 ms | -18 % | ±2.38 ms |  |
+| **fader_drag.pointermove.frame.p95** | 80.7 ms | 52.5 ms | -35 % | ±69 ms |  |
+| **fader_drag.scriptMsPerInteraction** | 0.65 ms | 0.61 ms | -6 % | ±0.5 ms |  |
+| **fx_param.pointermove.frame.median** | 8.1 ms | 8.25 ms | +2 % | ±7.78 ms |  |
+| **fx_param.pointermove.frame.p95** | 157.1 ms | 180.8 ms | +15 % | ±377.04 ms |  |
+| **fx_param.scriptMsPerInteraction** | 0.96 ms | 0.87 ms | -9 % | ±0.5 ms |  |
+| **replace_load.replaceSync.median** | 33.45 ms | 36.65 ms | +10 % | ±8.03 ms |  |
+| **replace_load.replaceToFrame.median** | 79.8 ms | 83.35 ms | +4 % | ±11.97 ms |  |
+| **replace_oneClip.replaceToFrame.median** | 12.95 ms | 13.2 ms | +2 % | ±1.3 ms |  |
+| **replace_same.replaceSync.median** | 2.75 ms | 2.1 ms | -24 % | ±2.06 ms |  |
+| **replace_same.replaceToFrame.median** | 14.05 ms | 14.05 ms | 0 % | ±1.9 ms |  |
+| **win_fxWindow.close.median** | 10.1 ms | 11.55 ms | +14 % | ±13.33 ms |  |
+| **win_fxWindow.open.median** | 25.6 ms | 25.75 ms | +1 % | ±6.91 ms |  |
+| **win_mixer.close.median** | 18.7 ms | 19.1 ms | +2 % | ±1.87 ms |  |
+| **win_mixer.open.median** | 60.7 ms | 54 ms | -11 % | ±33.69 ms |  |
+| **win_pianoRoll.close.median** | 16.6 ms | 13.45 ms | -19 % | ±5.98 ms |  |
+| **win_pianoRoll.open.median** | 25.55 ms | 24 ms | -6 % | ±4.6 ms |  |
+
+0 regressions, 0 improvements, 238 within noise, 0 new, 0 gone (of 238 metrics); --all lists every metric.
