@@ -45,6 +45,52 @@ test('Playlist: fit the song in time using the overview button', async ({ app },
   expect((await engine(app)).project).toEqual(before);
 });
 
+test('Playlist: Fit song and the overview show a long song whole (#696)', async ({ app }) => {
+  const editor = app.locator('.plwrap');
+  const bar = editor.locator('.zbar.h.ov');
+  const button = editor.getByRole('button', { name: 'Fit whole song (Shift+4)', exact: true });
+  const scroll = editor.locator('.plscroll');
+  const grid = editor.locator('.gridArea');
+  // a last clip ending at beat 448 (bar 112): at the old 4 px a beat floor it ended past the view
+  await app.evaluate(async () => {
+    type Mock = { getState(): Promise<{ project: { patterns: { id: number }[]; nextId: number } }>; applyOps(ops: unknown[]): Promise<unknown> };
+    const mock = (window as unknown as { __waveMock: Mock }).__waveMock;
+    const { project } = await mock.getState();
+    await mock.applyOps([{ op: 'putClips', clips: [{ id: project.nextId, track: 0, start: 444, len: 4, offset: 0, kind: 'pat', ref: project.patterns[0].id, muted: false, gain: 0, fadeIn: 0, fadeOut: 0, pan: 0, norm: false, rev: false }] }]);
+  });
+  const before = (await engine(app)).project;
+  expect(Math.max(...before.clips.map(c => c.start + c.len))).toBe(448);
+  const viewW = await scroll.evaluate(el => el.clientWidth - (el.querySelector('.plhead')?.getBoundingClientRect().width ?? 0));
+  expect(448 * 4).toBeGreaterThan(viewW);
+  const bwNow = () => grid.evaluate(el => el.getBoundingClientRect().width).then(w => w / TOTAL_BEATS);
+  const fit = viewW / 448;
+
+  await button.click();
+  await expect(scroll).toHaveJSProperty('scrollLeft', 0);
+  await expect.poll(bwNow).toBeCloseTo(fit, 2);
+  // first and last clips inside the view
+  expect(Math.min(...before.clips.map(c => c.start))).toBeGreaterThanOrEqual(0);
+  expect(448 * (await bwNow())).toBeLessThanOrEqual(viewW + 0.5);
+
+  // zoom in, then Shift+4 fits it again
+  await zoomIn(app, bar);
+  await expect.poll(bwNow).toBeGreaterThan(fit * 1.5);
+  await editor.click({ position: { x: 5, y: 5 } }).catch(() => {});
+  await app.keyboard.press('Shift+Digit4');
+  await expect.poll(bwNow).toBeCloseTo(fit, 2);
+
+  // zoom in, then zoom the overview all the way out: it reaches the whole song too
+  await zoomIn(app, bar);
+  await expect.poll(bwNow).toBeGreaterThan(fit * 1.5);
+  await bar.hover();
+  await app.keyboard.down('Control');
+  try { for (let i = 0; i < 12; i++) await app.mouse.wheel(0, 900); } finally { await app.keyboard.up('Control'); }
+  await expect.poll(async () => 448 * (await bwNow())).toBeLessThanOrEqual(viewW + 0.5);
+
+  // a view, not an edit: no clip moved, resized or selected
+  expect((await engine(app)).project).toEqual(before);
+});
+
 test('Piano roll: fit pattern time and pitch range without editing notes', async ({ app }, testInfo) => {
   await app.keyboard.press('F7');
   const editor = app.locator('.rollwin');

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
 import type { Channel, Clip, Pattern, Project } from '../api/types';
-import { gridLookups, patternPreview, refreshLookupPattern, trackClipsOf } from './playlistDraw';
+import { barLineStep, gridLookups, patternPreview, refreshLookupPattern, trackClipsOf } from './playlistDraw';
 
 function makeProject(clips: Clip[], patterns: Pattern[], trackCount = 3): Project {
   const tracks = Array.from({ length: trackCount }, (_, i) => ({
@@ -101,5 +101,15 @@ describe('playlistDraw caches', () => {
     }));
     const rects = patternPreview({ id: 1, len: 500, notes }, chans, 46);
     expect(rects.length).toBe(2000 * 4);
+  });
+});
+
+describe('bar lines zoomed far out (#696)', () => {
+  it('draws every bar at the usual zoom and thins out so lines stay 4 px apart', () => {
+    expect(barLineStep(16)).toBe(1); // 4/4 at 4 px a beat: unchanged
+    expect(barLineStep(4)).toBe(1);
+    expect(barLineStep(3)).toBe(2);
+    expect(barLineStep(0.4)).toBe(16);
+    expect(barLineStep(0)).toBe(4096);
   });
 });

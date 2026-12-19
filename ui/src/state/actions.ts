@@ -1417,9 +1417,14 @@ export function applyKeyToTune(root: number, minor: boolean, targetFxId?: Id | '
 }
 
 // ---------- view ----------
-/** Playlist zoom limits, px per beat (at the most, a 16th is 256 px: detailed drum editing, as in FL Studio). */
-export const BW_MIN = 4, BW_MAX = 1024;
-export function zoomAt(f: number) { setU('bw', clamp(U.bw * f, BW_MIN, BW_MAX)); }
+/**
+ * Playlist zoom limits, px per beat (at the most, a 16th is 256 px: detailed drum editing, as in
+ * FL Studio). BW_MIN is the usual floor; the Playlist goes below it as far as a long song needs
+ * to be seen whole (Fit song, the overview), never below BW_FLOOR.
+ */
+export const BW_MIN = 4, BW_MAX = 1024, BW_FLOOR = 0.05;
+/** Ctrl+= / Ctrl+−: a step never pulls a view zoomed out past BW_MIN back in. */
+export function zoomAt(f: number) { setU('bw', clamp(U.bw * f, Math.min(BW_MIN, U.bw), BW_MAX)); }
 export function setSnap(v: number) {
   setU('snap', v);
   say(v < 0 ? t('d.act.snapauto', { name: snapName(snapRes(-1, U.bw)) }) : t('d.act.snap', { name: snapName(v) }));

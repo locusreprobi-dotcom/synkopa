@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { edgeSpeed, fitRows, fitSpan, rowsInSpan, zoomScroll, zoomToRange } from './viewNav';
+import { edgeSpeed, fitRows, fitSpan, rowsInSpan, zoomFloor, zoomScroll, zoomToRange } from './viewNav';
 
 describe('edge auto-scroll speed', () => {
   it('is zero away from the edges', () => {
@@ -103,5 +103,23 @@ describe('zoom helpers', () => {
     expect(fitSpan(17, 4, 16)).toBe(20);
     expect(fitSpan(20, 4, 16)).toBe(20);
     expect(fitSpan(64.5, 4, 16)).toBe(68);
+  });
+});
+
+describe('zoom floor for a long song (#696)', () => {
+  it('keeps the usual floor while the song fits at it', () => {
+    expect(zoomFloor(1600, 300, 4, 0.05)).toBe(4);
+  });
+  it('goes below it so a 112-bar song fits whole in 1,600 px', () => {
+    // the last clip ends at beat 448: at 4 px a beat that is 1,792 px, wider than the view
+    const w = 1600, end = 448, span = fitSpan(end, 4, 16);
+    expect(end * 4).toBeGreaterThan(w);
+    const k = zoomToRange(0, span, w, Math.min(zoomFloor(w, end * 1.15 + 16, 4, 0.05), w / span), 1024).k;
+    expect(k).toBeCloseTo(w / 448, 9);
+    expect(end * k).toBeLessThanOrEqual(w); // the last clip ends inside the view
+    expect(zoomToRange(0, span, w, 4, 1024).k * end).toBeGreaterThan(w); // the old floor clipped it
+  });
+  it('never goes below the hard floor', () => {
+    expect(zoomFloor(100, 1e9, 4, 0.05)).toBe(0.05);
   });
 });

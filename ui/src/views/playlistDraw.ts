@@ -14,7 +14,7 @@ import { rgba, T } from '../ui/theme';
 import { clamp, dbg, mod } from '../lib/format';
 import { t } from '../lib/i18n';
 import { snapRes } from '../lib/snap';
-import { barLines, compiledSig, isBarStart, type SigPoint } from '../lib/signatures';
+import { barBeatsAt, barLines, compiledSig, isBarStart, type SigPoint } from '../lib/signatures';
 import { clipWave, getClipPeaks, getPeaks, peakRange, waveRange } from '../state/peaks';
 import { prefs } from '../state/prefs';
 import { drawGlyph, guessIcon, patternIcon, sampleIcon, trackIcon } from '../ui/instIcons';
@@ -170,6 +170,15 @@ export function patternPreview(p: PreviewPattern, chans: Map<Id, Channel>, h: nu
   return patRects(p, chans, 0, p.len, h);
 }
 
+/** Beat lines are left out below this many px a beat (only below the usual 4 px zoom floor). */
+const BEAT_LINE_MIN_PX = 3;
+/** Every how many bars a bar line is drawn so lines stay at least 4 px apart: 1, 2, 4, 8, ... */
+export function barLineStep(barPx: number): number {
+  let n = 1;
+  while (barPx * n < 4 && n < 4096) n *= 2;
+  return n;
+}
+
 export function drawGrid(g: CanvasRenderingContext2D, v: View, p: Project, rec: null | { track: number; clipStart: number; seconds: number; peaks: Float32Array; nPeaks: number; pass?: number }, lookups = gridLookups(p)) {
   const { offX, offY, W, H, bw, tops } = v;
   const map: SigPoint[] = compiledSig(p.sigPoints);
@@ -207,13 +216,18 @@ export function drawGrid(g: CanvasRenderingContext2D, v: View, p: Project, rec: 
     for (let k = Math.floor(b0 / u); k * u <= b1; k++) g.rect(Math.round(k * u * bw), y0, 1, gridH);
     g.fill();
   }
-  g.fillStyle = T.gridBeat;
-  g.beginPath();
-  for (let b = b0; b <= b1; b++) if (!isBarStart(map, b)) g.rect(Math.round(b * bw), y0, 1, gridH);
-  g.fill();
+  // zoomed out past 4 px a beat (a long song fitted whole) the beat lines would run together, and
+  // the bar lines thin out to every 2nd, 4th, ... bar so they stay a few pixels apart
+  if (bw >= BEAT_LINE_MIN_PX) {
+    g.fillStyle = T.gridBeat;
+    g.beginPath();
+    for (let b = b0; b <= b1; b++) if (!isBarStart(map, b)) g.rect(Math.round(b * bw), y0, 1, gridH);
+    g.fill();
+  }
+  const barEvery = barLineStep(bw * barBeatsAt(map, (b0 + b1) / 2));
   g.fillStyle = T.gridBar;
   g.beginPath();
-  for (const { beat } of barLines(map, b0, b1)) g.rect(Math.round(beat * bw), y0, 1, gridH);
+  for (const { beat, bar } of barLines(map, b0, b1)) if (bar % barEvery === 0) g.rect(Math.round(beat * bw), y0, 1, gridH);
   g.fill();
   // (the loop range is shaded on the playlist's overlay canvas: moving it repaints no clip)
   // clips — iterate only visible tracks via per-track index, preserving z-order within each track

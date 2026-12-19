@@ -36,7 +36,7 @@ import { openCleanup } from '../state/cleanup';
 import { openAudioMidi } from '../state/audioMidi';
 import { autoChordsRange, HarmonizeDialog, type HarmonizeRequest } from './HarmonizeDialog';
 import { dblCheck, dragCursor, edgeScroller, escCancels, fineMul, panDrag, track } from '../ui/drag';
-import { fitRows, fitSpan, rowsInSpan, zoomScroll, zoomToRange } from '../lib/viewNav';
+import { fitRows, fitSpan, rowsInSpan, zoomFloor, zoomScroll, zoomToRange } from '../lib/viewNav';
 import { barsText } from '../lib/pattern';
 import { addFrameTask, fitCanvas, fonts } from '../ui/frameLoop';
 import { CLIP_MENU_W, autoClipDeleteLeft, autoClipDeleteRight, drawFades, drawFollowFlash, drawGrid, drawOverlaps, gridLookups, refreshLookupPattern, trackClipsOf, type View } from './playlistDraw';
@@ -717,7 +717,7 @@ export function Playlist(props: { windowed?: boolean } = {}) {
       e.preventDefault(); holdFollow();
       const r = scrollEl.getBoundingClientRect(), mx = e.clientX - r.left - U.headW;
       const v = viewNow(), beat = (v.x + mx) / v.bw;
-      const bw = clamp(v.bw * (e.deltaY < 0 ? 1.15 : 1 / 1.15), A.BW_MIN, A.BW_MAX);
+      const bw = clamp(v.bw * (e.deltaY < 0 ? 1.15 : 1 / 1.15), Math.min(bwMin(), v.bw), A.BW_MAX);
       queueView(bw, beat * bw - mx, v.y);
     } else if (e.altKey) {
       e.preventDefault();
@@ -773,12 +773,17 @@ export function Playlist(props: { windowed?: boolean } = {}) {
   };
   const setView = (bw: number, x: number, y = viewNow().y) => {
     holdFollow(); // every user zoom (pointer steps, presets, fit, zoom box) goes through here
-    queueView(clamp(bw, A.BW_MIN, A.BW_MAX), x, y);
+    queueView(clamp(bw, A.BW_FLOOR, A.BW_MAX), x, y);
   };
   const viewW = () => Math.max(1, scrollEl.clientWidth - U.headW);
+  /**
+   * As far out as this Playlist zooms: 4 px a beat, or less on a song too long to show whole at
+   * that, so the whole song with the overview's room after it fits across the view (#696).
+   */
+  const bwMin = () => zoomFloor(cw(), ovSong(), A.BW_MIN, A.BW_FLOOR);
   /** Zoom to `bw` around the pointer when it is over the clips, else around the middle of the view. */
   const zoomTo = (bw: number) => {
-    const v = viewNow(), nb = clamp(bw, A.BW_MIN, A.BW_MAX); if (nb === v.bw) return;
+    const v = viewNow(), nb = clamp(bw, Math.min(bwMin(), v.bw), A.BW_MAX); if (nb === v.bw) return;
     const r = viewRect(), p = lastPtr;
     const anchor = p && p.x >= r.left && p.x <= r.right && p.y >= r.top && p.y <= r.bottom ? p.x - r.left : viewW() / 2;
     setView(nb, zoomScroll(v.x, anchor, v.bw, nb), v.y);
@@ -790,7 +795,7 @@ export function Playlist(props: { windowed?: boolean } = {}) {
     fit: () => {
       const span = fitSpan(songEnd(), barBeatsAt(sigShown(), 0), FIT_MIN_BEATS);
       pushView();
-      setView(zoomToRange(0, span, viewW(), A.BW_MIN, A.BW_MAX).k, 0);
+      setView(zoomToRange(0, span, viewW(), Math.min(bwMin(), viewW() / span), A.BW_MAX).k, 0);
       say(tl('a.pl.zoomFit', { bars: barsText(Math.round(span / barBeatsAt(sigShown(), 0))) }));
     },
   };
@@ -829,7 +834,7 @@ export function Playlist(props: { windowed?: boolean } = {}) {
       const hs0 = ts.map(t => t.h);
       pushView(hs0);
       // a box drawn straight down marks lanes only: the time zoom stays
-      const v = viewNow(), z = wide ? zoomToRange(a, b, viewW(), A.BW_MIN, A.BW_MAX) : { k: v.bw, scroll: v.x };
+      const v = viewNow(), z = wide ? zoomToRange(a, b, viewW(), bwMin(), A.BW_MAX) : { k: v.bw, scroll: v.x };
       if (!r) { setView(z.k, z.scroll); }
       else {
         const rs = rows(), fit = fitRows(hs0, ts.map((_, i) => (rs[i]?.comp.takes.length ?? 0) * LANE_H), r[0], r[1], Math.max(1, scrollEl.clientHeight - rowH()), LANE_H_MIN, LANE_H_MAX);
@@ -2239,15 +2244,17 @@ export function Playlist(props: { windowed?: boolean } = {}) {
     for (const c of rawOf(S.project).clips) end = Math.max(end, c.start + c.len);
     return end;
   });
-  const ovRange = createMemo(() => Math.min(TOTAL, Math.max(64, songEnd() * 1.15 + 16, (scroll().x + cw()) / U.bw)));
+  /** The song and some room after it: what the overview shows when the view is inside it. */
+  const ovSong = () => Math.min(TOTAL, Math.max(64, songEnd() * 1.15 + 16));
+  const ovRange = createMemo(() => Math.min(TOTAL, Math.max(ovSong(), (scroll().x + cw()) / U.bw)));
   // repainted when the frame loop says the arrangement changed (a drag changes it on every move)
   const [ovVer, setOvVer] = createSignal(0);
   const bumpOv = () => setOvVer(v => v + 1);
   const ovView = (): ZRange => ({ pos: scroll().x / U.bw, len: cw() / U.bw });
-  const ovLimits = () => ({ total: ovRange(), minLen: cw() / A.BW_MAX, maxLen: cw() / A.BW_MIN });
+  const ovLimits = () => ({ total: ovRange(), minLen: cw() / A.BW_MAX, maxLen: cw() / Math.min(bwMin(), U.bw) });
   const ovChange = (r: ZRange) => {
     holdFollow();
-    const bw = clamp(cw() / r.len, A.BW_MIN, A.BW_MAX);
+    const bw = clamp(cw() / r.len, Math.min(bwMin(), U.bw), A.BW_MAX);
     queueView(bw, Math.max(0, r.pos * bw), viewNow().y);
   };
   // FL: the vertical scrollbar zooms the lanes too — drag it to scroll, drag an end to make every

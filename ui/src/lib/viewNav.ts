@@ -31,6 +31,14 @@ export function zoomToRange(a: number, b: number, w: number, min: number, max: n
 }
 
 /**
+ * How far out a timeline may zoom (px per unit): `min` (the usual floor), or less when that is
+ * what shows `span` units across a view `w` px wide; never below `floor`. A long song still fits.
+ */
+export function zoomFloor(w: number, span: number, min: number, floor: number): number {
+  return Math.max(floor, Math.min(min, w / Math.max(1e-9, span)));
+}
+
+/**
  * The rows a vertical span covers. `tops` holds each row's top and, last, the bottom of the
  * last row. Returns the first and last row the span [y0, y1] touches (either order), held to
  * the rows there are; null when there are none. A zoom box marks whole rows with it.
