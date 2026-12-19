@@ -260,36 +260,13 @@ pub(crate) fn opt_f64(a: &Value, k: &str) -> Option<f64> {
 
 pub fn parse_kind(s: &str) -> R<FxKind> {
     serde_json::from_value(json!(s)).map_err(|_| {
-        format!("unknown effect type `{s}` (eq, comp, gate, filter, sat, delay, half, warp, chorus, phaser, stereo, multiband, patina, bloom, vocoder, analyzer, chords, reverb, limit, master, fet, deess, tune, denoise, voice, rider)")
+        format!("unknown effect type `{s}` (eq, comp, gate, filter, sat, delay, half, warp, chorus, phaser, stereo, multiband, patina, bloom, vocoder, analyzer, chords, reverb, limit, master, fet, deess, tune, denoise, voice, rider, patcher)")
     })
-}
-
-/// Why the Patcher (#679) cannot be made or rewired from the app or the CLI yet: its graph is
-/// stored and edited by the engine, but not processed, and it has no map to edit it in.
-pub const ERR_PATCHER_UNRELEASED: &str = "the Patcher is not available yet";
-
-/// Refuses the ops that would make a Patcher or change its graph. The engine takes them (its
-/// tests and the browser mock's fixtures do); the app and the CLI do not, until the Patcher
-/// can be heard and edited.
-pub fn refuse_unreleased(p: &wave_engine::Project, ops: &[Op]) -> R<()> {
-    let makes = |op: &Op| match op {
-        Op::EditPatch { .. } => true,
-        Op::PutFx { fx, .. } => fx.kind == FxKind::Patcher && p.fx_slot(fx.id).is_none_or(|at| at.fx.kind != FxKind::Patcher),
-        Op::PutInsert { insert } => p.insert(insert.id).is_none() && insert.fx.iter().any(|f| f.kind == FxKind::Patcher),
-        _ => false,
-    };
-    if ops.iter().any(makes) {
-        return Err(ERR_PATCHER_UNRELEASED.into());
-    }
-    Ok(())
 }
 
 pub fn add_fx(app: &dyn Host, insert_id: u64, kind: FxKind, preset: Option<usize>, index: Option<usize>) -> R<(u64, u64)> {
     if kind == FxKind::Plugin {
         return Err("use plugin_add for hosted plugins".into());
-    }
-    if kind == FxKind::Patcher {
-        return Err(ERR_PATCHER_UNRELEASED.into());
     }
     let p = app.engine().project();
     if p.insert(insert_id).is_none() {
@@ -2439,6 +2416,26 @@ fn db_string(g: f32) -> String {
     }
 }
 
+/// A Patcher's graph as `context` shows it: every module (id, type, name, label, place, bypass,
+/// error) and every cable (`from`/`to` as `input`, `output` or a module id, level, mute).
+fn patch_json(g: &wave_engine::model::Patch, errors: &std::collections::HashMap<u64, String>) -> Value {
+    let end = |e: wave_engine::model::PatchEnd| match e {
+        wave_engine::model::PatchEnd::Input => json!("input"),
+        wave_engine::model::PatchEnd::Output => json!("output"),
+        wave_engine::model::PatchEnd::Module { id } => json!(id),
+    };
+    json!({
+        "modules": g.modules.iter().map(|m| json!({
+            "id": m.fx.id, "type": m.fx.kind,
+            "name": m.fx.plugin.as_ref().map(|x| x.name.clone()).unwrap_or_else(|| catalog::type_name(m.fx.kind).into()),
+            "label": m.label, "x": m.x, "y": m.y, "bypass": m.fx.bypass, "mix": m.fx.mix,
+            "preset": m.fx.preset.and_then(|i| catalog::presets(m.fx.kind).get(i as usize).map(|p| p.name)),
+            "params": m.fx.params, "error": errors.get(&m.fx.id),
+        })).collect::<Vec<_>>(),
+        "cables": g.cables.iter().map(|c| json!({"id": c.id, "from": end(c.from), "to": end(c.to), "gain": c.gain, "mute": c.mute})).collect::<Vec<_>>(),
+    })
+}
+
 pub fn context(app: &dyn Host, full: bool) -> Value {
     let st = app.engine().state();
     if full {
@@ -2471,6 +2468,9 @@ pub fn context(app: &dyn Host, full: bool) -> Value {
                 "params": f.params, "error": st.fx_errors.get(&f.id), "key": f.key,
                 // a hosted plugin whose loaded instance has a sidechain input (`sidechain --fx`)
                 "sidechainInput": (f.kind == FxKind::Plugin).then(|| st.fx_sidechain.contains(&f.id)),
+                // a Patcher's map (#679): its effects by id (address them like any effect: set_param,
+                // putFx on this insert) and the cables between them, for `editPatch`
+                "patch": f.patch.as_ref().map(|g| patch_json(g, &st.fx_errors)),
             })).collect::<Vec<_>>(),
         })).collect::<Vec<_>>(),
         "patterns": p.patterns.iter().map(|x| json!({"id": x.id, "name": x.name, "lenBeats": x.len, "swing": x.swing, "notes": x.notes.len()})).collect::<Vec<_>>(),
@@ -2495,6 +2495,7 @@ pub fn schema() -> Value {
         "units": "time in beats (quarter notes); pattern len in beats (a bar = the pattern's own grid: the signature where it was created, 4/4 by default; derived from the notes, at least minLen), note step/len in sixteenths, note v (velocity) 0..1, swing 0..1; fades in seconds; vol = fader 0..1 (0.7937 = 0 dB); clip gain in dB; pan -1..1",
         "patterns": "channels are global (Channel Rack rows, `synkopa channels`); a pattern note plays channel `ch`; trig = true for a step trigger without sampler note-off; p = MIDI key (absent = the channel's root, the key at which a sampler plays its file unpitched); swing delays notes on odd 16ths by swing × ½ step; the pattern length is derived: the end of the last note rounded up to a bar, at least `minLen` beats (a `len` you send is ignored); when it grows, clips that show exactly one whole pass (offset 0) follow, but stop at the next clip on their track; when it shrinks, clips that showed only the pattern are cut back to its new end. The Playlist keeps a pattern clip within one pass of its pattern (len <= pattern len - offset) when its edge is dragged. Easier: `synkopa pattern --id N --ch C --steps \"x...x...x...x...\"`",
         "ids": "take new ids from context.nextId and count up",
+        "patcher": "a Patcher (fx type `patcher`) holds effects on a map between From Synkopa (`input`) and To Synkopa (`output`): cables run sound from an outlet to an inlet; an inlet sums what reaches it, branches with different latencies are lined up, and a loop is refused. Change the map only with editPatch (one batch, checked as a whole, one undo step); the effects inside are addressed by id like any other (set_param, presets, automation, MIDI learn: putFx on the Patcher's insert, no index). context shows each Patcher's `patch` (modules, cables). An effect inside takes no sidechain from another insert, and a Patcher holds no Patcher. At most 32 effects and 128 cables",
         "routing": "an insert's output goes to the master (`master`: true, the default) and/or, post-fader, to other inserts through `sends` [{to, gain 0..2 linear}] (a bus, a shared reverb). `master` false = only where it sends. Loops and sends to itself or to the master (id 0) are refused. Easier: `synkopa route --from 3 --to 1 [--gain 0.5] [--only true]`, `synkopa unroute --from 3 --to 1`",
         "stretch": "audio clips only: `stretch` 0.25..4 = how many times longer the clip plays its audio (2 = half speed); `offset` and `len` are beats of the stretched audio, so stretching a clip from s0 to s1 multiplies its len and offset by s1/s0. Pitch is kept (rendered in the background; the clip plays resampled until it is ready, see state `stretching`) unless `resample` is true (speed and pitch change together, like a turntable)",
         "ops": {
@@ -2506,6 +2507,14 @@ pub fn schema() -> Value {
             "moveInsert": {"id": 1, "to": "new place in the mixer, 1 = first after the master (clamped); its effects, sends and what is routed to it keep its id, only its number changes"},
             "putFx": {"insertId": 1, "fx": {"id": 0, "type": "comp", "bypass": false, "params": {"thr": -18}}, "index": null},
             "removeFx": {"fxId": 0},
+            "editPatch": {"patcherId": "a Patcher's id (putFx type patcher makes one: From Synkopa → To Synkopa)", "changes": [
+                {"change": "add", "module": {"fx": {"id": 0, "type": "sat", "bypass": false, "params": {}}, "label": "", "x": 200, "y": 140}},
+                {"change": "connect", "cable": {"id": 0, "from": {"kind": "input"}, "to": {"kind": "module", "id": 0}, "gain": 1, "mute": false}},
+                {"change": "connect", "cable": {"id": 0, "from": {"kind": "module", "id": 0}, "to": {"kind": "output"}, "gain": 0.5, "mute": false}},
+                {"change": "level", "id": 0, "gain": "0..2 linear (1 = unity)"}, {"change": "mute", "id": 0, "mute": true}, {"change": "disconnect", "id": 0},
+                {"change": "remove", "id": 0}, {"change": "replace", "id": 0, "fx": {"id": 0, "type": "comp"}}, {"change": "duplicate", "id": 0, "newId": 0},
+                {"change": "rename", "id": 0, "label": "Crunch"}, {"change": "move", "id": 0, "x": 0, "y": 0}
+            ]},
             "moveFx": {"fxId": 0, "to": 0},
             "putPattern": {"pattern": {"id": 0, "name": "", "color": "#4f8ef7", "minLen": 4, "swing": 0, "channelLoops": "optional: {channel id: loop length in the channel's own steps} — the channel's steps 0..n repeat to fill the pattern (notes from step n on are ignored)", "channelLoopModes": "optional: {channel id: step | beat | bar} — the loop follows the channel's notes, ending at the next step, beat or bar after the last one (FL's loop points)", "channelRates": "optional: {channel id: lane step size in steps per beat, 2 (1/8) | 3 (1/8 triplet) | 6 (1/16 triplet) | 8 (1/32); 1/16 is the default, left out} — notes stay in 16ths, the rate sets the Channel Rack grid and the loop's unit", "notes": [{"ch": "channel id", "step": 0, "len": 1, "p": 36, "v": 1, "fine": "optional: fine pitch in cents, -1200..1200"}]}},
             "putChannel": {"channel": {"id": 0, "name": "Kick", "color": "#4f8ef7", "kind": "sample|synth|keys|musicbox|resonator|hybrid", "hybrid": "kind hybrid, optional: {instrument (Synkopa Instruments catalog id whose recordings are the sample layer, default grand-piano), preset (factory preset name, display only), params (the synth's parameter ids plus the layer's: smp_level 0..200 %, smp_coarse st, smp_fine cents, smp_start ms)}", "resonator": "kind resonator, optional: {preset, exciter (0..3), hardness, grit, sustain, material, structure, position, brightness, decay (0.08..10 s), dynamics, motion, motionTarget (0..2), life, ensemble, space}", "source": "source id (kind sample)", "sampler": "kind sample, optional: {start, end (0..1 of the file), reverse, norm, semi, fine, env (volume envelope on), delay, attack, hold, decay, release, fadeInMs, fadeOutMs (ms), sustain (0..1), attackTension, decayTension, releaseTension (-1..1), cut (0 = none, 1..8: a note of this channel stops the channels whose cutBy is this group), cutBy (0..8, absent = the same as cut: the group whose notes stop this channel)}", "slices": "kind sample, optional: slice mode, increasing fractions of the file in 0..1 where each slice starts (at most 128); key root plays slice 1, root+1 slice 2, ...; a slice plays to the next at the file's pitch and cuts the one sounding; omit or [] = off", "keys": "kind keys, optional: {instrument (catalog id, default grand-piano), release (ms; absent = the instrument's own), dynamics (0..100 %), articulation (keyswitch key of the instrument's articulations; absent = its default), attack (0..2000 ms), tone (-100..100), width (0..150 %), tune (-100..100 cents), noise (0..100 %)}", "vol": 0.7937, "pan": 0, "mute": false, "solo": false, "insert": "insert id or null (= the clip's track)", "root": 60, "group": "Channel Rack filter group, optional (absent = unsorted)"}, "index": null},
@@ -3821,7 +3830,6 @@ pub fn control(app: &dyn Host, cmd: &str, a: &Value, if_revision: Option<u64>, l
         "apply" => {
             let ops: Vec<Op> =
                 serde_json::from_value(arg(a, "ops").cloned().unwrap_or(json!([]))).map_err(|er| format!("BAD_OPS: {er}"))?;
-            refuse_unreleased(&e.project(), &ops)?;
             e.apply_labeled(&ops, false, if_revision, label).map(ok_rev).map_err(|er| er.to_string())
         }
         "undo" => Ok(json!({ "undone": e.undo() })),

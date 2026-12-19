@@ -459,7 +459,6 @@ fn dispatch(ss: &Session, cmd: &str, a: &Value) -> R<Reply> {
         "get_state" => serde_json::to_value(e.state()).map_err(es)?,
         "apply_ops" => {
             let ops: Vec<Op> = serde_json::from_value(a.get("ops").cloned().unwrap_or(json!([]))).map_err(es)?;
-            crate::actions::refuse_unreleased(&e.project(), &ops)?;
             let rev = e
                 .apply_labeled(&ops, b(a, "transient").unwrap_or(false), arg(a, "ifRevision").and_then(Value::as_u64), s(a, "label"))
                 .map_err(es)?;

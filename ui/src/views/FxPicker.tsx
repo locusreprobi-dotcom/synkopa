@@ -67,7 +67,7 @@ const soundLabel = (s: Sound) => (s === 'other' ? '' : tr(SOUND_LABEL[s]));
 
 /** A row or tile: a built-in effect, a scanned plugin, a project tool, or (in search) one preset of a built-in. */
 /** `base`: a preset row's effect key (usage and pins belong to the effect; plugin keys may hold any character, so it is never parsed out of `key`). */
-type Entry = { key: string; base?: string; builtin?: BuiltinKind; plugin?: PluginInfo; community?: CommunityDescriptor; tool?: 'notebook'; name: string; desc: string; preset?: number; presetName?: string };
+type Entry = { key: string; base?: string; builtin?: BuiltinKind; plugin?: PluginInfo; community?: CommunityDescriptor; tool?: 'notebook'; patcher?: true; name: string; desc: string; preset?: number; presetName?: string };
 /** The key usage and pins are kept under: the effect's, also for one of its preset rows. */
 const effectKey = (e: Entry) => e.base ?? e.key;
 /** What a list position holds: the entry, and under a suggestion, why it is there. */
@@ -98,6 +98,8 @@ const togglePin = (key: string, name: string) => {
 
 /** Project tools that open their own window instead of adding an effect. */
 const tools = (): Entry[] => [{ key: 'tool:notebook', tool: 'notebook', name: tr('c.picker.notebook'), desc: tr('c.picker.notebookDesc') }];
+/** The Patcher (#679): effects on a map, side by side and in series, in one slot. */
+const routing = (): Entry[] => [{ key: 'patcher', patcher: true, name: tr('c.picker.patcher'), desc: tr('c.picker.patcherDesc') }];
 
 /** Usage/pin key of a plugin (VST3 keeps the key it had before LV2/CLAP support). */
 const pluginKey = (p: { format: string; cid: string }) => (p.format === 'vst3' ? 'vst:' : p.format + ':') + p.cid;
@@ -161,7 +163,7 @@ function FxPicker(props: { insId: Id }) {
     key: pluginKey(p), plugin: p, name: p.name,
     desc: p.unsupported ? tr('c.picker.unsupported') : [p.vendor, p.category].filter(Boolean).join(' · '),
   })).sort((a, b) => a.name.localeCompare(b.name)));
-  const all = createMemo(() => [...builtins(), ...community(), ...plugins(), ...tools()]);
+  const all = createMemo(() => [...builtins(), ...routing(), ...community(), ...plugins(), ...tools()]);
   const byKey = createMemo(() => new Map(all().map(e => [e.key, e] as const)));
   /** Why a plugin format is missing on this machine (LV2 without liblilv), shown above the plugin list. */
   const unavailable = () => Object.values(pluginScan()?.unavailable ?? {}).filter((s): s is string => !!s);
@@ -174,6 +176,7 @@ function FxPicker(props: { insId: Id }) {
   });
   const groups = createMemo(() => [
     ...GROUPS.map(g => ({ label: tr(g.label), items: g.types.map(t => byKey().get(t)).filter((e): e is Entry => !!e) })).filter(g => g.items.length),
+    { label: tr('c.picker.cat.routing'), items: routing() },
     { label: tr('c.picker.cat.tools'), items: tools() },
   ]);
 
@@ -182,7 +185,8 @@ function FxPicker(props: { insId: Id }) {
     e.builtin ? { name: e.name, category: tr(FXMETA[e.builtin].tag), keywords: tr(KW[e.builtin]) + (e.builtin === 'comp' ? ' ' + tr(KW.fet) : ''), aliases: e.builtin === 'comp' ? [...FX_ALIASES.comp, ...FX_ALIASES.fet] : FX_ALIASES[e.builtin], desc: e.desc }
       : e.community ? { name: e.name, vendor: e.community.manifest.author, category: 'community native', keywords: 'community native wasm', desc: e.desc }
         : e.plugin ? { name: e.name, vendor: e.plugin.vendor, category: e.plugin.category, keywords: tr('c.picker.kwVst') }
-          : { name: e.name, keywords: tr('c.picker.kwTool'), desc: e.desc },
+          : e.patcher ? { name: e.name, category: tr('c.picker.cat.routing'), keywords: tr('c.picker.kw.patcher'), desc: e.desc }
+            : { name: e.name, keywords: tr('c.picker.kwTool'), desc: e.desc },
   )] as const)));
   /** Each built-in's presets, built once per catalog and language (stable rows for the preset column). */
   const presetCache = createMemo(() => new Map(builtins().map(e => [e.builtin!, presetsOf(e.builtin!)] as const)));
@@ -222,6 +226,7 @@ function FxPicker(props: { insId: Id }) {
     if (!e) return;
     if (e.tool === 'notebook') { openNotebook(); close(); return; }
     if (e.builtin) { const p = preset != null ? presetCache().get(e.builtin)?.[preset] : undefined; A.addFx(to, p?.type ?? e.builtin, p?.idx); }
+    else if (e.patcher) { A.addPatcher(to); }
     else if (e.community) { A.addCommunityFx(to, e.community); }
     else if (e.plugin) { if (!A.addPlugin(to, e.plugin)) return; }
     remember(insertSound(S.project, to), e.builtin ?? e.key);
@@ -508,10 +513,10 @@ function PinMark() {
   return <span class="fxp-pin" title={tr('c.picker.why.pinned')}><Icon d="M9 4h6l-1 5 3 3v2H7v-2l3-3z M12 14v6" size={11} /></span>;
 }
 
-/** A picker entry's icon: a built-in effect's artwork, a plugin's outline, the Notebook's tile. */
+/** A picker entry's icon: a built-in effect's artwork (the Patcher's too), a plugin's outline, the Notebook's tile. */
 function EntryIcon(p: { e: Entry; size: number }) {
   return (
-    <Show when={p.e.builtin} fallback={
+    <Show when={p.e.builtin ?? (p.e.patcher ? 'patcher' as const : undefined)} fallback={
       <Show when={p.e.plugin} fallback={
         <span style={{ display: "inline-flex", color: "var(--blue-hi)" }}><Icon d={NOTEBOOK_ICON} size={p.size} /></span>
       }>{pl => <DeviceIcon d={pluginDevice(pl(), false)} size={p.size} />}</Show>

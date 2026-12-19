@@ -1169,6 +1169,14 @@ export function addCommunityFx(insId: Id, desc: import('../api/types').Community
   say(t('d.act.added', { name: desc.manifest.name }));
   return true;
 }
+/** Put a Patcher on an insert (#679): a passthrough map (From Synkopa → To Synkopa) that opens at once. */
+export function addPatcher(insId: Id) {
+  const f: Fx = { id: allocId(), type: 'patcher', bypass: false, preset: null, params: {} };
+  commit([{ op: 'putFx', insertId: insId, fx: f }], t('d.act.op.addfx'));
+  setU({ mixSel: insId, fxSel: f.id });
+  openPlug(f.id);
+  say(t('d.act.added', { name: t('c.picker.patcher') }));
+}
 /**
  * Effects dragged onto another mixer insert (FL): moved to the end of its chain — the running
  * instance, its automation and an open window go with it — or, with `copy`, copied there (a hosted
@@ -1232,7 +1240,7 @@ export function toggleInsertFx(insId: Id) {
   if (!on) fxWasOn.delete(m.id);
   say(insName(m) + t(on ? 'd.act.fxoff' : 'd.act.fxon'));
 }
-export const fxName = (f: Fx) => f.type === 'plugin' ? (f.plugin?.name ?? 'Plugin') : f.type === 'community' ? (f.community?.label ?? 'Community') : (S.catalog?.types[f.type]?.name ?? f.type);
+export const fxName = (f: Fx) => f.type === 'plugin' ? (f.plugin?.name ?? 'Plugin') : f.type === 'community' ? (f.community?.label ?? 'Community') : f.type === 'patcher' ? t('c.picker.patcher') : (S.catalog?.types[f.type]?.name ?? f.type);
 export function loadPreset(fxId: Id, i: number) {
   const ff = findFx(fxId); if (!ff || !S.catalog) return;
   const list = presetList(S.catalog, ff.f.type); if (!list.length) return;
@@ -1248,7 +1256,7 @@ export function stepPreset(fxId: Id, d: number) {
 
 // ---------- windows ----------
 /** Default window width per effect type (the window opens at it, narrower on a small screen). `null` = the generic 580 px on purpose. Exhaustive over `Fx['type']`, so a new effect has to decide this. */
-export const PLUG_W: Record<Fx['type'], number | null> = { eq: 780, comp: null, sat: null, delay: 760, reverb: 700, limit: null, fet: 700, deess: 680, tune: 800, denoise: 640, voice: 700, vocoder: 840, rider: null, half: 760, warp: 820, pump: 600, chorus: 700, phaser: 700, gate: 720, filter: 760, stereo: 660, multiband: 720, patina: 900, bloom: 1120, master: 860, analyzer: 900, chords: 900, plugin: 640, community: 640, patcher: null };
+export const PLUG_W: Record<Fx['type'], number | null> = { eq: 780, comp: null, sat: null, delay: 760, reverb: 700, limit: null, fet: 700, deess: 680, tune: 800, denoise: 640, voice: 700, vocoder: 840, rider: null, half: 760, warp: 820, pump: 600, chorus: 700, phaser: 700, gate: 720, filter: 760, stereo: 660, multiband: 720, patina: 900, bloom: 1120, master: 860, analyzer: 900, chords: 900, plugin: 640, community: 640, patcher: 860 };
 /** Open (or bring to front) an effect window. The newest/most recently focused window is always on top. */
 /** Playlist to the front: floating windows go behind it (they keep their place and state); docked panels stay. */
 /** F5 / a click on the Playlist: every floating window steps aside (effects, pattern windows, the sample, channel and pitch editors). */
